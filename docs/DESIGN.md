@@ -47,7 +47,7 @@ Also read: [Voyager](https://arxiv.org/abs/2305.16291), [Synapse](https://arxiv.
 
 The first version passed its tests. Then it read 327 real Claude Code sessions (1,258 tasks), and only counts were looked at:
 
-- It stored 933 procedures, of which 21 had strong proof. Agents usually run `npm test | tail`, which hides the exit code. Some failed tests looked like passes. Sikka now reads the test summary, and strong proof rose to 135.
+- It stored 933 procedures, of which 21 had strong proof. Agents usually run `npm test | tail`, which hides the exit code. Some failed tests looked like passes. Sikka now reads the test summary, and strong proof rose to 136 of 645 stored.
 - The meaning model scored "fix the failing auth test" against "fix the failing payment test" at 0.57, but a true match at 0.41. So meaning alone never hands anything over.
 
 ## Similar projects
