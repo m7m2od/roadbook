@@ -146,3 +146,20 @@ test('handed-over text is short and cannot close its own frame', () => {
 test('savings compare the same task only', () => {
   const v = savings(sample().runs()); assert.equal(v.pairs.length, 2); assert.ok(v.calls < 0); assert.equal(v.pairs.find(p => /auth/.test(p.task)).heldBack, 1)
 })
+test('files are found in shell commands', () => {
+  const f = (c, cwd = '/w/app') => { const { reads, writes } = readCommand(c, cwd, '/w/app'); return [reads, writes] }
+  assert.deepEqual(f("cd src && sed -n '1,80p' a.ts; cat b.ts | head -5"), [['/w/app/src/a.ts', '/w/app/src/b.ts'], []])
+  assert.deepEqual(f('head -20 x.py', '/w/app/lib'), [['/w/app/lib/x.py'], []])
+  assert.deepEqual(f('cd /w/app && sed -i "" "s/a/b/" src/a.ts && jq .name package.json'), [['/w/app/package.json'], ['/w/app/src/a.ts']])
+  assert.deepEqual(f("python3 - <<'E'\np='src/a.py'\ns=open(p).read()\nopen(p,'w').write(s)\nopen('b.txt', 'w').write('cat c.txt')\nE"), [[], ['/w/app/src/a.py', '/w/app/b.txt']])
+  assert.deepEqual(f("cat <<'E' > d.md\ncat no.md > no.txt\nE"), [[], ['/w/app/d.md']])
+  assert.deepEqual(f('cd "$DIR" && cat a.ts'), [[], []])
+  assert.equal(readCommand('cd /w/app && npm test', '/w', '/w/app').check, 'npm test')
+  const x = extract([{ name: 'Read', input: { file_path: '/private/tmp/claude-1/s/tasks/a.output' }, result: { ok: true } }, bash('cat src/a.js'), edit('src/b.js'), bash('npm test')], '/w/app')
+  assert.deepEqual(x.needs, ['src/a.js']); assert.deepEqual(x.writes, ['src/b.js'])
+})
+test('a command that was not allowed does not count as a failed check', () => {
+  const no = c => ({ ...bash(c), result: { ok: false, refused: true } })
+  const x = extract([edit('src/a.js'), bash('npm test'), no('npm run build'), no('deploy it')])
+  assert.equal(x.proof, 'strong'); assert.deepEqual(x.avoid, []); assert.equal(extract([edit('src/a.js'), no('npm test')]).kept.some(s => s.refused), false)
+})

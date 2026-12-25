@@ -11,7 +11,7 @@ export function lessons(runs) {
     const worked = new Set(), changed = new Set(rs.flatMap(r => r.steps.flatMap(s => s.writes || [])))
     for (const r of rs) r.steps.forEach((s, i) => {
       if (s.class === 'execute' && s.ok) worked.add(s.target)
-      if (s.class === 'execute' && s.ok === false) add('fails', s.target, r.id)
+      if (s.class === 'execute' && s.ok === false && !s.refused) add('fails', s.target, r.id)
       if (s.class === 'search' && /grep|glob|search/i.test(s.tool) && s.target) add('search', s.target, r.id, r.steps.slice(i + 1).find(n => n.class === 'read' && n.kept)?.target)
       if (s.class === 'read' && s.target && !/\s/.test(s.target)) add('open', s.target, r.id)
     })

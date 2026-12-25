@@ -24,6 +24,9 @@ const promptText = m => typeof m.content === 'string' ? m.content : Array.isArra
 // Text that the program added, not something a person asked for.
 const machine = t => /^\s*(<|\[(SYSTEM NOTIFICATION|Request interrupted)|Caveat: |This session is being continued)/.test(t)
 
+// The call never ran, because a person or a rule said no. That says nothing about the work.
+const REFUSED = /^(?:Permission (?:to use|for this action)|Claude requested permissions|The user doesn't want to|[^\n]{0,300}requires approval)/
+
 /** One session gives one trace per task: a new prompt starts a task, a vague follow-up continues it. */
 export function readTranscript(file) {
   const tasks = [], byId = new Map(), usage = new Map()
@@ -46,6 +49,7 @@ export function readTranscript(file) {
         if (l.toolUseResult?.type === 'create') call.result.created = true
         // Only pass or fail is kept from the output, never the output itself.
         const out = typeof b.content === 'string' ? b.content : (b.content || []).map(c => c.text || '').join('\n')
+        if (b.is_error === true && REFUSED.test(out)) { call.result = { ok: false, refused: true }; continue }
         const summary = call.input?.command ? readSummary(out) : null
         if (summary !== null) call.result.summary = summary
         // A command moved to the background has no result yet.
@@ -54,7 +58,7 @@ export function readTranscript(file) {
     } else if (l.type === 'assistant' && task && Array.isArray(m.content)) {
       if (m.usage) { usage.set(m.id, { u: m.usage, model: m.model }); task.messages.add(m.id) }
       if (m.model && !m.model.startsWith('<')) task.model = m.model
-      for (const b of m.content) if (b.type === 'tool_use' && !byId.has(b.id)) { const c = { name: b.name, input: b.input }; byId.set(b.id, c); task.calls.push(c) }
+      for (const b of m.content) if (b.type === 'tool_use' && !byId.has(b.id)) { const c = { name: b.name, input: b.input, cwd }; byId.set(b.id, c); task.calls.push(c) }
     }
     if (task && at) task.ended = at
   }

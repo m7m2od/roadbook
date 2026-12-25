@@ -1,4 +1,5 @@
 // Turns a list of tool calls into a procedure by fixed rules. No model: same trace, same result.
+import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { scrub } from './scrub.js'
@@ -15,13 +16,35 @@ const RUNNER = String.raw`(?:(?:npx|bunx|uvx|pnpm|yarn|bun|npm|uv|poetry|python3
 const CHECK = new RegExp(`^${RUNNER}(?:[\\w-]+:)*(?:test|tests|t|pytest|unittest|jest|vitest|mocha|playwright|tsc|eslint|ruff|mypy|pyright|biome|lint|typecheck|type-check|check|build|verify|ctest|rspec|phpunit|shellcheck|--test)(?=$|[\\s:.])`)
 const CHECK_SUB = /^(?:cargo (?:test|build|check|clippy)|go (?:test|build|vet)|make(?: \S*(?:test|check|build|lint)\S*)?$|(?:\.\/)?gradlew? .*(?:test|build|check)|mvn .*(?:test|verify|package)|swift (?:test|build)|dotnet (?:test|build)|nginx -t|terraform (?:validate|plan)|xcodebuild|(?:ba)?sh \S*(?:test|check|verify)\S*|(?:\.\/|\S+\/)\S*(?:test|check|verify)\S*)/
 const READ = /^(?:cat|head|tail|less|nl|wc|stat|file|jq|sed -n|awk)\b/
-const LOOK = /^(?:grep|rg|find|fd|ls|tree|which|pwd|echo|printf|cd|sleep|true|export|set|source|type|date|du|df|ps|git (?:log|status|diff|show|branch|blame|rev-parse|remote|fetch|stash list|worktree list)|gh (?:pr|issue|run) (?:view|list|checks))\b/
+const LOOK = /^(?:grep|rg|find|fd|ls|tree|which|pwd|echo|printf|cd|sleep|true|export|set|source|type|date|du|df|ps|git (?:log|status|diff|show|branch|blame|ls-files|grep|rev-parse|remote|fetch|stash list|worktree list)|gh (?:pr|issue|run) (?:view|list|checks))\b/
 const RANK = { search: 0, browse: 0, read: 1, execute: 2, check: 3 }
 
 // Blank out quoted text and heredoc bodies so words inside them are not taken for commands.
 const bare = c => c.replace(/<<-?\s*(['"]?)(\w+)\1[\s\S]*?(?:\n\2\b|$)/g, ' ').replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q').replace(/\\\n/g, ' ')
 
-export function readCommand(command) {
+const FILE = /^[\w@~/.+-]*[\w@+-]\.[a-z]\w{0,9}$|(?:^|\/)(?:Dockerfile|Makefile)$/i
+/** The files that a command reads and writes. It follows "cd", because agents often work as "cd folder && sed -n 1,80p file". */
+function filesOf(command, dir) {
+  const reads = [], writes = [], at = p => { p = p.replace(/^~(?=\/|$)/, os.homedir()); return dir ? path.resolve(dir, p) : p }
+  // Files that a short script writes. shortcut: only names written out in the script, run the script's own parser if many are missed
+  if (/\b(?:python3?|node)\b/.test(command)) {
+    const names = new Map(); for (const m of command.matchAll(/\b(\w+)\s*=\s*(?:Path\()?(['"])([^'"\n]+)\2/g)) names.set(m[1], [...(names.get(m[1]) || []), m[3]])
+    for (const m of command.matchAll(/(?:\bopen|writeFileSync|(Path))\(\s*(?:(['"])([^'"\n]+)\2|(\w+))\s*(\)\.write_text|,\s*['"][wa]b?['"]|,(?!\s*['"]r))/g)) if (m[1] ? m[5].startsWith(')') : /^writeFile/.test(m[0]) || /['"]/.test(m[5])) for (const f of m[3] ? [m[3]] : names.get(m[4]) || []) if (FILE.test(f)) writes.push(f)
+    for (const m of command.matchAll(/\b(\w+)\.write_text\(/g)) for (const f of names.get(m[1]) || []) if (FILE.test(f)) writes.push(f)
+  }
+  const plain = command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?(?:\n\2\b|$)/g, '$3\n').replace(/\\\n/g, ' ').replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, q => (/[\s<>;|&]/.test(q) ? 'Q' : q.slice(1, -1)))
+  const start = dir, scripted = writes.splice(0); let first = true
+  for (const raw of plain.split(/&&|\|\||[|;\n]|(?<![>&\d])&(?![>&\d])/)) {
+    const seg = raw.trim().replace(/^\(\s*/, ''), cd = /^cd\s+(\S+)/.exec(seg)
+    if (cd) { dir = /[$Q`]|^-$/.test(cd[1]) ? '' : at(cd[1]); continue }
+    if (first) { writes.push(...scripted.map(at)); first = false }
+    for (const m of seg.matchAll(/(?<![\d&>=-])>>?\s*([\w./~-]+)|\btee (?:-a )?([\w./~-]+)|\bsed -i(?:\s+(?:''|Q))?\s.*?\s([\w./~-]+\.\w+)(?=\s|$)/g)) { const w = m[1] || m[2] || m[3]; if (w !== 'Q' && !w.startsWith('/dev/')) writes.push(at(w)) }
+    if (READ.test(seg) && (dir || !start)) for (const w of seg.replace(/\d?>>?\s*(?:&\d|\S+)/g, '').split(/\s+/).slice(1)) if (FILE.test(w) && !/^-|^jq/.test(w) && !(seg.startsWith('jq') && w.startsWith('.'))) reads.push(at(w))
+  }
+  return { reads: [...new Set(reads)], writes: [...new Set(writes)], dir }
+}
+
+export function readCommand(command, cwd = '', root = '') {
   const parts = bare(command).split(/(&&|\|\||\||;|\n|(?<![>&\d])&(?![>&\d]))/).map(s => s.trim())
   let cls = 'search', at = -1
   parts.forEach((p, i) => {
@@ -35,10 +58,9 @@ export function readCommand(command) {
   const hidden = at >= 0 && rest.some(op => op !== '&&') && !/pipefail/.test(command) && parts.slice(at + 2).some(Boolean)
   // The check on its own, for a clean note. Left out when a quote or a folder change is part of it.
   const alone = cls === 'check' ? parts[at].replace(/\s*\d?>>?\s*(?:&\d|\S+)/g, '').trim() : ''
-  const check = alone && !/\bQ\b/.test(alone) && !/(^|[;&|\n]\s*)cd\s/.test(command) ? alone : ''
-  const writes = []
-  for (const m of command.replace(/'[^']*'|"[^"]*"/g, q => (/[\s<>]/.test(q) ? 'Q' : q.slice(1, -1))).matchAll(/(?<![\d&>=-])>>?\s*([\w./~-]+)|\btee (?:-a )?([\w./~-]+)|\bsed -i(?:\s+(?:''|Q))?\s.*?\s([\w./~-]+\.\w+)(?=\s|$)/g)) writes.push(m[1] || m[2] || m[3])
-  return { cls, hidden, check, writes: writes.filter(w => !w.startsWith('/dev/') && w !== 'Q') }
+  const files = filesOf(command, cwd || root)
+  const check = alone && !/\bQ\b/.test(alone) && (!/(^|[;&|\n]\s*)cd\s/.test(command) || (root && files.dir === root)) ? alone : ''
+  return { cls, hidden, check, reads: files.reads, writes: files.writes }
 }
 
 const isTemp = p => /^(\/private)?\/(tmp|var\/folders)\//.test(p) || /^~?\/?\.claude\//.test(p.replace(/^~\//, '~/'))
@@ -65,15 +87,15 @@ export function toStep(call, seq, root) {
   const command = typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : ''
   const file = [input.file_path, input.path, input.notebook_path].find(v => typeof v === 'string') || ''
   let cls = TOOL_CLASS[name.toLowerCase().split('__').at(-1)]
-  let writes = [], hidden = false, made = [], check = ''
+  let writes = [], reads = [], hidden = false, made = [], check = ''
   if (cls === 'write') {
     const files = file ? [{ file, made: r.created === true }] : patchFiles(command || input.patch)
     writes = files.map(f => f.file); made = files.filter(f => f.made).map(f => f.file)
   } else if (command) {
-    const c = readCommand(command)
-    cls = c.cls; hidden = c.hidden; writes = c.writes; check = c.check
+    const c = readCommand(command, call.cwd, root)
+    cls = c.cls; reads = c.reads; hidden = c.hidden; writes = c.writes; check = c.check
     if (writes.length && RANK[cls] < 2) cls = 'write'
-  }
+  } else if (file && (!cls || cls === 'read')) reads = [file]
   // The exit code is hidden, but the printed summary still shows the result.
   if (cls === 'check' && hidden && typeof r.summary === 'boolean') { ok = r.summary; hidden = false }
   cls ||= input.url ? 'browse' : input.pattern || input.query ? 'search' : file ? 'read' : 'other'
@@ -81,7 +103,7 @@ export function toStep(call, seq, root) {
   const lasting = p => !isTemp(relative(p, root))
   const clean = p => scrub(relative(p, root), 300)
   const target = cls === 'write' && !command ? clean(file || writes[0]) : command ? scrub(relative(command, ''), 400) : scrub(relative(file, root) || input.url || input.pattern || input.query || input.description || '', 300)
-  return { seq, tool: name, class: cls, target, ok, hidden, check: scrub(check, 300), writes: writes.filter(lasting).map(clean), made: made.map(clean), temp: writes.length > 0 && !writes.some(lasting), kept: true, why: '', times: 1 }
+  return { seq, tool: name, class: cls, target, ok, hidden, check: scrub(check, 300), reads: reads.filter(lasting).map(clean), writes: writes.filter(lasting).map(clean), made: made.map(clean), refused: r.refused === true, temp: writes.length + (cls === 'read' ? reads.length : 0) > 0 && ![...writes, ...reads].some(lasting), kept: true, why: '', times: 1 }
 }
 
 /** Reads a test summary such as "3 passed, 1 failed". Returns true, false, or null when there is no clear summary. */
@@ -99,7 +121,7 @@ const HIDDEN = 'The exit code belongs to a later command in the same line, so a 
 export function extract(calls, root = '') {
   const steps = calls.map((c, i) => toStep(c, i + 1, root))
   const cut = (s, why) => { if (s.kept) { s.kept = false; s.why = why } }
-  const checks = steps.filter(s => s.class === 'check' && s.ok !== null)
+  const checks = steps.filter(s => s.class === 'check' && s.ok !== null && !s.refused)
   const lastCheck = checks.at(-1)
   const wrote = s => s.writes.length > 0 && s.ok !== false
   const changed = steps.some(wrote), ran = steps.some(s => s.class === 'execute' && s.ok === true)
@@ -120,7 +142,8 @@ export function extract(calls, root = '') {
   const seen = new Map()
   for (const s of steps) {
     const key = s.class + '\n' + s.target
-    if (s.ok === false) cut(s, s.class === 'check' ? 'This check failed. It showed the problem but did not solve it.' : 'This call failed.')
+    if (s.refused) cut(s, 'It was not allowed, so it never ran.')
+    else if (s.ok === false) cut(s, s.class === 'check' ? 'This check failed. It showed the problem but did not solve it.' : 'This call failed.')
     else if (proofStep && s.seq > proofStep.seq) cut(s, 'It came after the final proof, so nothing shows it was needed.')
     else if (s.temp) cut(s, 'It only touched a temporary file.')
     else if (s.class === 'search') cut(s, 'Searching finds the way. The procedure already knows the way.')
@@ -132,7 +155,7 @@ export function extract(calls, root = '') {
   }
   const done = new Set(), needs = new Set(), makes = new Set()
   for (const s of steps.filter(s => s.kept)) {
-    if (s.class === 'read' && s.target && !/\s/.test(s.target) && !done.has(s.target)) needs.add(s.target)
+    for (const f of s.reads) if (!done.has(f)) needs.add(f)
     for (const w of s.writes) { if (s.made.includes(w) && !needs.has(w)) makes.add(w); done.add(w) }
   }
   const kept = steps.filter(s => s.kept)
@@ -142,7 +165,7 @@ export function extract(calls, root = '') {
     outcome: !refused ? 'passed' : lastCheck?.ok === false ? 'failed' : 'unknown',
     verify: proofStep?.check || proofStep?.target || '', proofNote: proof === 'weak' ? (proofStep.hidden ? HIDDEN : 'No test or build ran. The last command only finished without an error.') : '',
     // Commands that failed and never worked in this run. A failed check is not one: it shows the problem.
-    avoid: [...new Set(steps.filter(s => s.class === 'execute' && s.ok === false && !steps.some(o => o.ok && o.target === s.target)).map(s => s.target.slice(0, 200)))].slice(0, 3),
+    avoid: [...new Set(steps.filter(s => s.class === 'execute' && s.ok === false && !s.refused && !steps.some(o => o.ok && o.target === s.target)).map(s => s.target.slice(0, 200)))].slice(0, 3),
     needs: [...needs], writes: [...done], makes: [...makes],
     signature: hash(kept.filter(s => s.class !== 'read').map(s => s.class + s.target).join('\n')),
   }

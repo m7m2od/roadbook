@@ -4,6 +4,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const BIN = fileURLToPath(new URL('../bin/pacenote.js', import.meta.url))
+// Homebrew deletes the folder of an old version, so use the link that it keeps for the newest one.
+const NODE = (n => (fs.existsSync(n) ? n : process.execPath))(process.execPath.replace(/\/Cellar\/([^/]+)\/[^/]+\/bin\/node$/, '/opt/$1/bin/node'))
 const settingsFile = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json')
 const ours = h => h.args?.includes(BIN)
 
@@ -14,7 +16,7 @@ export function hooks(install) {
   s.hooks ??= {}
   for (const event of ['UserPromptSubmit', 'Stop']) {
     const rest = (s.hooks[event] || []).map(g => ({ ...g, hooks: (g.hooks || []).filter(h => !ours(h)) })).filter(g => g.hooks.length)
-    if (install) rest.push({ hooks: [{ type: 'command', command: process.execPath, args: [BIN, 'hook'], ...(event === 'Stop' ? { async: true } : { timeout: 5 }) }] })
+    if (install) rest.push({ hooks: [{ type: 'command', command: NODE, args: [BIN, 'hook'], ...(event === 'Stop' ? { async: true } : { timeout: 5 }) }] })
     if (rest.length) s.hooks[event] = rest; else delete s.hooks[event]
   }
   if (!Object.keys(s.hooks).length) delete s.hooks
