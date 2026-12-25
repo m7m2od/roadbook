@@ -48,7 +48,7 @@ function run(memory, learn = false) {
   const hook = [{ hooks: [{ type: 'command', command: process.execPath, args: [BIN, 'hook'], timeout: 10 }] }]
   const settings = { hooks: { ...(memory && { UserPromptSubmit: hook }), ...(learn && { Stop: hook }) } }
   return new Promise(done => {
-    const p = spawn('claude', ['-p', '--model', model, '--setting-sources', '', '--settings', JSON.stringify(settings), '--strict-mcp-config', '--tools', 'Bash,Read,Edit,Write,Grep,Glob', '--allowedTools', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash(npm test:*)', 'Bash(node --test:*)', 'Bash(ls:*)', 'Bash(cat:*)', 'Bash(find:*)', 'Bash(grep:*)', 'Bash(git diff:*)', 'Bash(git status:*)', '--max-budget-usd', '1', '--output-format', 'stream-json', '--verbose'], { cwd: dir, env, stdio: ['pipe', 'pipe', 'inherit'] })
+    const p = spawn('claude', ['-p', '--model', model, '--setting-sources', '', '--settings', JSON.stringify(settings), '--strict-mcp-config', ...(learn ? [] : ['--no-session-persistence']), '--tools', 'Bash,Read,Edit,Write,Grep,Glob', '--allowedTools', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash(npm test:*)', 'Bash(node --test:*)', 'Bash(ls:*)', 'Bash(cat:*)', 'Bash(find:*)', 'Bash(grep:*)', 'Bash(git diff:*)', 'Bash(git status:*)', '--max-budget-usd', '1', '--output-format', 'stream-json', '--verbose'], { cwd: dir, env, stdio: ['pipe', 'pipe', 'inherit'] })
     const kill = setTimeout(() => p.kill(), 240000)
     let s = ''; p.stdout.on('data', d => (s += d)); p.stdin.end(TASK)
     p.on('close', () => {
@@ -82,3 +82,6 @@ const result = { date: new Date().toISOString().slice(0, 10), model, runs: N, re
 for (const k of ['turns', 'calls', 'tokens', 'cost', 'seconds']) { const a = arms.without.map(r => r[k]).filter(Number.isFinite), b = arms.with.map(r => r[k]).filter(Number.isFinite); result[k] = { without: mean(a), with: mean(b), middle: [median(a), median(b)], change: mean(b) / mean(a) - 1, p: pValue(a, b) } }
 fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, `agent-${model}.json`), JSON.stringify({ ...result, arms }, null, 1))
 console.log(JSON.stringify(result, null, 1)); fs.rmSync(work, { recursive: true })
+// The learning run needs a saved session. Remove it, so that it does not mix with real ones.
+const saved = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects')
+for (const d of fs.readdirSync(saved)) if (d.includes(path.basename(work).replace(/[^a-zA-Z0-9]/g, '-'))) fs.rmSync(path.join(saved, d), { recursive: true })
