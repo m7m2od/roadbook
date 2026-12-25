@@ -15,14 +15,14 @@ sikka demo          # look around with invented sample data
 sikka start         # turn learning on, add the Claude Code hooks
 sikka model         # optional: also match by meaning (about 500 MB, stays on this machine)
 sikka backfill      # learn from old Claude Code sessions of this project
-sikka dash          # http://127.0.0.1:4747
+sikka dash          # prints a private link to the dashboard
 ```
 
 `sikka hooks --remove` undoes the change to the Claude Code settings. `sikka` alone lists every command.
 
 ## Other agents
 
-- Send a run: `sikka ingest run.json`, or `POST /v1/ingest` while the dashboard runs. Format: `{session_id, task_description, cwd, tool_calls: [{name, input, result: {ok}}]}`.
+- Send a run: `sikka ingest run.json`, or `POST /v1/ingest` while the dashboard runs, with the header `Authorization: Bearer $(sikka key)`. Format: `{session_id, task_description, cwd, tool_calls: [{name, input, result: {ok}}]}`.
 - `POST /v1/extract` gives the procedure back and stores nothing.
 - MCP (read-only): `claude mcp add sikka -- sikka mcp`.
 - `sikka agents-md >> AGENTS.md` adds instructions that any agent can follow.
@@ -33,6 +33,10 @@ sikka dash          # http://127.0.0.1:4747
 - Stored: the first line of the task, tool names, file paths, commands, and whether each call worked. Not stored: file contents, output, conversation.
 - Keys, passwords, email addresses and the home folder name are removed first. This uses patterns, so an unusual secret typed into a command can get through.
 - Only `sikka model` downloads anything: an engine from npm and a model from huggingface.co. The server listens on this machine only.
+
+## Your data
+
+`sikka backup`, `restore`, `retention <days>`, `exclude <folder>`, `audit` and `wipe`. Rules for a whole company: [docs/ADMIN.md](docs/ADMIN.md). Risks and limits: [SECURITY.md](SECURITY.md).
 
 ## Remove it
 

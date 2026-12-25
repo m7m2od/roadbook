@@ -65,7 +65,7 @@ Their live dashboard needs an account, and we did not try to get in. These publi
 | Why it was admitted, and how recall can reach it | Procedure page |
 | Steps with repeats and exit status | Procedure page, with a replay and the reason each step was cut |
 | Savings per run, including runs without a gain | Savings page, as a running total that can go down |
-| Connect page | Connect page. No key is needed. |
+| Connect page | Connect page. No account is needed. |
 | Full prompt text | Not kept. Sikka stores the first line only, for privacy. |
 | A model as judge of what to admit | Not used. Sikka asks for proof instead. |
 | Account, team, billing | Not built. Sikka is local. |

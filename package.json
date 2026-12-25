@@ -1,6 +1,6 @@
 {
   "name": "sikka",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Procedural memory for coding agents, kept on your own machine",
   "type": "module",
   "private": true,
@@ -21,7 +21,9 @@
     "bench/results/*.json",
     "!bench/results/judge-*",
     "docs",
-    "README.md"
+    "README.md",
+    "SECURITY.md",
+    "CHANGELOG.md"
   ],
   "devDependencies": {
     "@huggingface/transformers": "^4.3.2"
