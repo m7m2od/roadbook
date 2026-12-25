@@ -48,6 +48,9 @@ Also read: [Voyager](https://arxiv.org/abs/2305.16291), [Synapse](https://arxiv.
 The first version passed its tests. Then it read 327 real Claude Code sessions (1,258 tasks), and only counts were looked at:
 
 - It stored 933 procedures, of which 21 had strong proof. Agents usually run `npm test | tail`, which hides the exit code. Some failed tests looked like passes. Pacenote now reads the test summary, and strong proof rose to 136 of 645 stored.
+- Agents read most files through the shell (`cd x && sed -n 1,80p file`), and Pacenote did not see them. It now does.
+- A command that a person did not allow counted as a failed check, and the whole run was lost. It no longer counts.
+- One shared word is right no more often than chance. A match now needs two, or a file name. See [BENCHMARKS.md](BENCHMARKS.md), test 4.
 - The meaning model scored "fix the failing auth test" against "fix the failing payment test" at 0.57, but a true match at 0.41. So meaning alone never hands anything over.
 
 ## The dashboard, compared

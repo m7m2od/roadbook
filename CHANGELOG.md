@@ -10,4 +10,7 @@
 - Team memory through git: `pacenote share` and `pacenote trust`.
 - Lessons: dead ends that come back, as lines for CLAUDE.md. `pacenote lessons`.
 - The note names commands that never worked and files that changed since. You can add one sentence with `pacenote note`.
+- Files are found in shell commands. Temporary files and refused commands no longer spoil a procedure. More test tools are known.
+- Matching is stricter: two specific words, or a file name.
+- The hooks survive an upgrade of Node through Homebrew.
 - Landing page.

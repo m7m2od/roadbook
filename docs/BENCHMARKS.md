@@ -39,6 +39,37 @@ Between the rounds we fixed a fault: the note gave a proving command that could 
 - We did not reach 19% on the stronger model. Our shop is small, so there is little searching to save. We did not test a larger project.
 - Every run repeats the task that was learned. This is the best case for any memory.
 
+## 3. A real project, new wording, and a wrong note
+
+We put three bugs into [Hono](https://github.com/honojs/hono) 5.0.5 (268 source files). One run learned the task. Then the task was given in other words to Sonnet 5.6, 12 times in each group. All 72 runs passed a hidden check.
+
+| Average | Round | No note | Right note | Wrong note |
+|---|---|---|---|---|
+| Turns | 1 | 17.0 | 14.8 | (12.8) |
+| Turns | 2 | 17.1 | 15.1 | 13.3 |
+| Cost | 1 | $0.138 | $0.119 | ($0.097) |
+| Cost | 2 | $0.143 | $0.127 | $0.105 |
+| Seconds | 1 | 36 | 38 | (30) |
+| Seconds | 2 | 38 | 45 | 29 |
+
+- With the right note, cost fell 12% over both rounds (chance that it is luck: 2%). Turns fell 12%, which can be luck (11%). Runs were not faster.
+- **A wrong note did at least as well.** In round 2 it named files and a test command that have nothing to do with the bugs. Only the title was right. So this test does not show that the remembered files are what helps. The title says the task more clearly than the new wording, and the wrong note names a short test command. Either can be the reason. We did not test which.
+- In round 1 the wrong note still held the right commands by mistake, so its numbers are in brackets. One run without a note in round 1 gave no figures, and is left out of the averages.
+- A wrong note did no harm here. Harder tasks can differ.
+
+## 4. Replay of real sessions
+
+We replayed one person's Claude Code history in time order: 1,262 tasks, counts only. For each note that Pacenote would have handed over, we checked if the session then used a file that the note names.
+
+| | Notes handed over | Named a file that was used | A random note from the same project |
+|---|---|---|---|
+| Before | 58 | 5 of 41 | 5 of 41 |
+| After stricter matching | 28 | 5 of 20 | 1 to 2 of 20 |
+
+Most real prompts have about five words, so they say little about the task. The stricter rule was chosen on the same data, so expect less on new data. The numbers are small. Notes reach about 2% of tasks.
+
+We also tested hints by file ("runs that opened this file also needed that one"). They were wrong about 70% of the time, so we did not build them.
+
 ## Not replicated
 
 - **Codex (40% fewer tool calls):** Codex is not installed here.
@@ -47,6 +78,8 @@ Between the rounds we fixed a fault: the note gave a proving command that could 
 - **gstack skill (15,593 tokens against 293):** not run. Pacenote's note in the bug task is 136 to 168 tokens.
 
 ## Run them again
+
+`node bench/real.mjs <folder with Hono> 12` repeats test 3.
 
 ```sh
 git clone https://github.com/qpiai/Proced_mem_bench /tmp/pmb

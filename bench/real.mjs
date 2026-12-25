@@ -60,9 +60,10 @@ cli('memory', 'enable')
 const seed = await run('memory', FIRST, true), learned = JSON.parse(cli('memory', 'list', '--all', '--json').stdout || '[]')[0]
 if (!learned) { const db = new DatabaseSync(path.join(work, 'memory', 'pacenote.db')); console.error('The first run stored nothing.', seed); for (const r of db.prepare('SELECT * FROM runs').all()) console.error(r.outcome, r.refused, '\n' + JSON.parse(r.steps).map(s => `${s.seq} ${s.class} ok=${s.ok} hidden=${s.hidden} w=${s.writes} | ${s.target}`).join('\n')); db.close(); clean(); process.exit(1) }
 cli('memory', 'disable'); fs.cpSync(path.join(work, 'memory'), path.join(work, 'wrong'), { recursive: true })
-{ const db = new DatabaseSync(path.join(work, 'wrong', 'pacenote.db')); db.prepare('UPDATE procedures SET writes=?, needs=?, verify=?').run('["src/jsx/dom/render.ts","src/router/trie-router/node.ts"]', '["src/jsx/base.ts","src/compose.ts"]', 'npx vitest run src/router'); db.close() }
+// Round 1 kept the right commands in this note, and they named the right tests. So only round 2 has a note that is wrong in full.
+{ const db = new DatabaseSync(path.join(work, 'wrong', 'pacenote.db')); db.prepare('UPDATE procedures SET kept=?, avoid=?, writes=?, needs=?, verify=?').run('[]', '[]', '["src/jsx/dom/render.ts","src/router/trie-router/node.ts"]', '["src/jsx/base.ts","src/compose.ts"]', 'npx vitest run src/router'); db.close() }
 const probe = home => spawnSync(process.execPath, [BIN, 'hook'], { env: env(home), encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'probe', prompt: AGAIN, cwd: main }) }).stdout
-console.log('Learned from one run:', seed, '\n' + cli('memory', 'show', learned.id).stdout, '\nHanded over for the new wording:', probe('memory').includes('pacenote-memory'), 'wrong note:', probe('wrong').includes('trie-router'))
+console.log('Learned from one run:', seed, '\n' + cli('memory', 'show', learned.id).stdout, '\nHanded over for the new wording:', probe('memory').includes('pacenote-memory'), '\nThe wrong note:', probe('wrong'))
 if (!probe('memory').includes('pacenote-memory') || !probe('wrong').includes('trie-router')) { clean(); process.exit(1) }
 if (!N) { clean(); process.exit(0) }
 
@@ -72,6 +73,6 @@ const mean = xs => xs.reduce((a, b) => a + b, 0) / xs.length
 let sd = 11; const rnd = () => (sd = (sd * 48271) % 2147483647) / 2147483647
 /** Chance of a difference this large if the note did nothing: shuffle the labels 10,000 times. */
 const pValue = (a, b) => { const all = [...a, ...b], real = Math.abs(mean(a) - mean(b)); let n = 0; for (let k = 0; k < 1e4; k++) { for (let i = all.length - 1; i; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j], all[i]] } if (Math.abs(mean(all.slice(0, a.length)) - mean(all.slice(a.length))) >= real - 1e-9) n++ } return (n + 1) / 10001 }
-const result = { date: new Date().toISOString().slice(0, 10), project: 'Hono ' + JSON.parse(fs.readFileSync(path.join(source, 'package.json'))).version, model, runs: N, spent, passed: Object.fromEntries(names.map(n => [n, arms[n].filter(r => r.pass).length])) }
+const result = { date: new Date().toISOString().slice(0, 10), project: 'Hono ' + JSON.parse(fs.readFileSync(path.join(source, 'package.json'))).version, model, runs: N, spent, noReport: Object.fromEntries(names.map(n => [n, arms[n].filter(r => r.turns === null).length])), passed: Object.fromEntries(names.map(n => [n, arms[n].filter(r => r.pass).length])) }
 for (const k of ['turns', 'calls', 'tokens', 'cost', 'seconds']) { const v = n => arms[n].map(r => r[k]).filter(Number.isFinite); result[k] = Object.fromEntries(names.map(n => [n, +mean(v(n)).toFixed(3)])); for (const n of ['with', 'wrong']) Object.assign(result[k], { [n + 'Change']: +(mean(v(n)) / mean(v('without')) - 1).toFixed(3), [n + 'Chance']: +pValue(v('without'), v(n)).toFixed(4) }) }
 fs.writeFileSync(path.join(import.meta.dirname, 'results', `real-${model}.json`), JSON.stringify({ ...result, arms }, null, 1)); console.log(JSON.stringify(result, null, 1)); clean()
