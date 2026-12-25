@@ -39,6 +39,7 @@ test('commands are read by what they do, not by words in quotes', () => {
   assert.equal(readCommand('cd x && FOO=1 npx vitest run').cls, 'check')
   assert.equal(readCommand('npm run migrate:check').cls, 'check')
   assert.equal(readCommand('npm run migrate').cls, 'execute')
+  for (const c of ['npx vp test --run src/a.test.ts', 'turbo run build', 'deno test', 'flutter test', 'tox -e py']) assert.equal(readCommand(c).cls, 'check', c)
   assert.equal(readCommand('git status && ls').cls, 'search')
   assert.equal(readCommand('npm test 2>&1 | tail -5').hidden, true)
   assert.equal(readCommand('npm test 2>&1').hidden, false)

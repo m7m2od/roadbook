@@ -12,8 +12,8 @@ const TOOL_CLASS = {
   grep: 'search', glob: 'search', search: 'search', ls: 'search', toolsearch: 'search',
   webfetch: 'browse', websearch: 'browse', navigate: 'browse',
 }
-const RUNNER = String.raw`(?:(?:npx|bunx|uvx|pnpm|yarn|bun|npm|uv|poetry|python3?|node|time|env|exec|run|-m|-s|--silent|--)\s+)*`
-const CHECK = new RegExp(`^${RUNNER}(?:[\\w-]+:)*(?:test|tests|t|pytest|unittest|jest|vitest|mocha|playwright|tsc|eslint|ruff|mypy|pyright|biome|lint|typecheck|type-check|check|build|verify|ctest|rspec|phpunit|shellcheck|--test)(?=$|[\\s:.])`)
+const RUNNER = String.raw`(?:(?:npx|bunx|uvx|pnpm|yarn|bun|npm|uv|poetry|python3?|node|time|env|exec|run|vp|turbo|nx|deno|ng|flutter|dart|mix|rails|rake|bazel|zig|-m|-s|--silent|--)\s+)*`
+const CHECK = new RegExp(`^${RUNNER}(?:[\\w-]+:)*(?:test|tests|t|pytest|unittest|tox|nox|jest|vitest|mocha|playwright|tsc|eslint|ruff|mypy|pyright|biome|lint|typecheck|type-check|check|build|verify|ctest|rspec|phpunit|shellcheck|--test)(?=$|[\\s:.])`)
 const CHECK_SUB = /^(?:cargo (?:test|build|check|clippy)|go (?:test|build|vet)|make(?: \S*(?:test|check|build|lint)\S*)?$|(?:\.\/)?gradlew? .*(?:test|build|check)|mvn .*(?:test|verify|package)|swift (?:test|build)|dotnet (?:test|build)|nginx -t|terraform (?:validate|plan)|xcodebuild|(?:ba)?sh \S*(?:test|check|verify)\S*|(?:\.\/|\S+\/)\S*(?:test|check|verify)\S*)/
 const READ = /^(?:cat|head|tail|less|nl|wc|stat|file|jq|sed -n|awk)\b/
 const LOOK = /^(?:grep|rg|find|fd|ls|tree|which|pwd|echo|printf|cd|sleep|true|export|set|source|type|date|du|df|ps|git (?:log|status|diff|show|branch|blame|ls-files|grep|rev-parse|remote|fetch|stash list|worktree list)|gh (?:pr|issue|run) (?:view|list|checks))\b/
