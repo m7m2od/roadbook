@@ -141,6 +141,8 @@ export function extract(calls, root = '') {
     steps, kept, refused, proof,
     outcome: !refused ? 'passed' : lastCheck?.ok === false ? 'failed' : 'unknown',
     verify: proofStep?.check || proofStep?.target || '', proofNote: proof === 'weak' ? (proofStep.hidden ? HIDDEN : 'No test or build ran. The last command only finished without an error.') : '',
+    // Commands that failed and never worked in this run. A failed check is not one: it shows the problem.
+    avoid: [...new Set(steps.filter(s => s.class === 'execute' && s.ok === false && !steps.some(o => o.ok && o.target === s.target)).map(s => s.target.slice(0, 200)))].slice(0, 3),
     needs: [...needs], writes: [...done], makes: [...makes],
     signature: hash(kept.filter(s => s.class !== 'read').map(s => s.class + s.target).join('\n')),
   }

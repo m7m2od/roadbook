@@ -84,6 +84,9 @@ export function render(p) {
     p.needs.some(n => !p.writes.includes(n)) && `Read first: ${listing(p.needs.filter(n => !p.writes.includes(n)), 4)}`,
     other.length && `Commands run: ${other.slice(0, 4).map(c => line(c, 120)).join(' ; ')}`,
     `${p.proof === 'strong' ? 'Proved by' : 'Last command (weak proof)'}: ${line(p.verify)}`,
+    p.avoid?.length > 0 && `Failed in that run and never worked: ${p.avoid.map(c => line(c, 120)).join(' ; ')}`,
+    p.drift?.length > 0 && `Changed since then: ${p.drift.slice(0, 4).map(d => `${line(d.file, 100)} (${d.commits} ${d.commits === 1 ? 'commit' : 'commits'})`).join(', ')}. Read it again first.`,
+    p.note && `Note from a person on this project: ${line(p.note, 300)}`,
     p.passes + p.fails > 0 && `Later runs with this record: ${p.passes} passed, ${p.fails} failed`,
     '</sikka-memory>',
   ].filter(Boolean).join('\n')
@@ -92,7 +95,7 @@ export function render(p) {
 export function toSkill(p) {
   const name = p.id.replace(/[^a-z0-9-]/g, '').replace(/-[0-9a-f]{6}$/, '').replace(/^-+|-+$/g, '') || 'procedure'
   return ['---', `name: ${name}`, `description: ${JSON.stringify(`How this project did: ${line(p.title, 160)}`)}`, '---', '', `# ${line(p.title, 200)}`, '', 'Taken from a run that worked. Check that it still fits before you use it.', '',
-    ...p.kept.map((s, i) => `${i + 1}. ${{ read: 'Read', write: 'Change', check: 'Check with', execute: 'Run' }[s.class] || 'Use'} \`${line(s.target, 300)}\``), '', `Done when this passes: \`${line(p.verify, 300)}\``, ''].join('\n')
+    ...p.kept.map((s, i) => `${i + 1}. ${{ read: 'Read', write: 'Change', check: 'Check with', execute: 'Run' }[s.class] || 'Use'} \`${line(s.target, 300)}\``), '', `Done when this passes: \`${line(p.verify, 300)}\``, '', ...(p.note ? [line(p.note, 300), ''] : [])].join('\n')
 }
 export const tokens = text => Math.ceil(text.length / 4)
 

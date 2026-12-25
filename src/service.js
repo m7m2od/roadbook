@@ -4,7 +4,9 @@ import path from 'node:path'
 import { embed } from './embed.js'
 import { hash } from './extract.js'
 import { chain, isVague, preferred, rank, render, renderChain, splitTask, taskKey } from './recall.js'
+import { withDrift } from './drift.js'
 import { firstLine, projectOf } from './store.js'
+import { sync } from './team.js'
 
 export async function record(store, trace) {
   const r = store.record(trace)
@@ -19,6 +21,7 @@ export async function record(store, trace) {
 export async function recall(store, task, { project = null, all = false, meaning = 'auto', except = new Set() } = {}) {
   const t0 = performance.now(), text = firstLine(task)
   const procs = preferred(store.procedures(project)).filter(p => !except.has(p.id))
+  for (const p of procs) if (p.source === 'team' && !p.vector) { const v = await embed(p.title); if (!v) break; p.vector = v; store.setVector(p.id, v) }
   let hits = rank(text, procs), vector = null
   if (procs.length && (meaning === 'always' || !hits.some(h => h.decision === 'use'))) { vector = await embed(text); if (vector) hits = rank(text, procs, vector) }
   return { task: text, hits: all ? hits : hits.slice(0, 5), use: hits.find(h => h.decision === 'use') || null, meaningUsed: !!vector, searched: procs.length, ms: performance.now() - t0 }
@@ -34,6 +37,7 @@ export async function plan(store, task, project, root) {
 export async function onPrompt(store, { session_id, prompt, cwd }) {
   if (store.consent === 'off' || !prompt || isVague(firstLine(prompt)) || store.excluded(cwd)) return ''
   const { project, root } = projectOf(cwd), t0 = performance.now()
+  sync(store, root, project)
   const except = new Set([...store.recalledIn(session_id), ...store.learnedIn(session_id)])
   const log = (procedure, arm, reason) => { if (store.consent === 'on') store.logRecall({ session: session_id, project, task: prompt, procedure, arm, reason, ms: performance.now() - t0 }) }
   if (splitTask(firstLine(prompt)).length > 1) {
@@ -46,7 +50,8 @@ export async function onPrompt(store, { session_id, prompt, cwd }) {
   // Hold some matches back, so that "with memory" can be compared with "without" on the same kind of task.
   const held = store.consent === 'on' && parseInt(hash(session_id + taskKey(firstLine(prompt))), 16) / 0xffffffff < store.holdout
   log(use.proc.id, held ? 'held back' : 'memory', use.reason)
-  return held ? '' : render(use.proc)
+  if (held) return ''
+  await withDrift([use.proc]); return render(use.proc)
 }
 
 const median = xs => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null }

@@ -45,11 +45,11 @@ function loadMore(store, start) {
   let seed = 5, n = 0; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
   for (const [project, dir, tasks] of MORE) for (const t of tasks) {
     const [task, files, check] = t.split(' | '), paths = files.split(' ').map(f => `${dir}/${f}`)
-    const warm = [...paths.map(R), ...paths.map(E), B(check)], cold = [S(task.split(' ')[1]), R(`${dir}/README.md`), ...paths.map(R), S('export'), ...paths.map(E), B(check, false), E(paths[0]), ...(rnd() > 0.5 ? [S('test'), B('git diff')] : []), B(check)]
+    const dead = B({ shop: 'npm run db:reset', infra: 'terraform apply -auto-approve', mobile: './gradlew installDebug' }[project], false), warm = [...paths.map(R), ...paths.map(E), B(check)], cold = [S(dir.split('/').at(-1)), dead, R(`${dir}/README.md`), ...paths.map(R), S('export'), ...paths.map(E), B(check, false), E(paths[0]), ...(rnd() > 0.5 ? [S('test'), B('git diff')] : []), B(check)]
     let first
     for (let k = 0, times = 1 + Math.floor(rnd() * 5), day = rnd() * 12; k < times; k++, day += 1 + rnd() * 3) {
       if (day > 19.8) break
-      const extra = k && rnd() > 0.86 ? 12 : 0, calls = k ? [...Array.from({ length: extra }, (_, i) => S(`guess ${i}`)), ...warm] : cold, session_id = `more-${++n}`, started = start + day * 864e5, tokens = Math.round(calls.length * (11000 + rnd() * 5000)), cwd = `/sample/${project}`
+      const extra = k && rnd() > 0.86 ? 12 : 0, calls = k ? [...Array.from({ length: extra }, (_, i) => i ? S(`${['config', 'export', 'types', 'handler', 'util', 'index'][i % 6]} ${paths[i % paths.length].split('/').at(-1).split('.')[0]}`) : dead), ...warm] : cold, session_id = `more-${++n}`, started = start + day * 864e5, tokens = Math.round(calls.length * (11000 + rnd() * 5000)), cwd = `/sample/${project}`
       const r = store.record({ session_id, task_description: task, harness: 'claude-code', cwd, tool_calls: calls, started, ended: started + calls.length * (22 + rnd() * 20) * 1000, tokens, cost: tokens * 0.9e-6, model: 'sample' })
       first ??= r.procedure
       if (k) store.logRecall({ session: session_id, project: store.db.prepare('SELECT project FROM runs WHERE id=?').get(r.run).project, task, procedure: first, arm: rnd() < 0.12 ? 'held back' : 'memory', reason: 'Same task, word for word.', ms: 6 + rnd() * 9, at: started })
@@ -65,5 +65,10 @@ export function loadSample(store, more = false) {
     made.push(r.procedure)
     if (arm) store.logRecall({ session: session_id, project: store.db.prepare('SELECT project FROM runs WHERE id=?').get(r.run).project, task, procedure: made[from], arm, reason: arm === 'memory' ? 'Strong word match.' : 'Match held back for comparison.', ms: 9, at: started })
   })
-  if (more) loadMore(store, start)
+  if (!more) return
+  loadMore(store, start)
+  store.db.exec("UPDATE procedures SET source='team' WHERE title IN ('Encrypt the backup bucket', 'Add a canary step to the release', 'Rank exact product names first', 'Support sign in with a passkey')")
+  store.db.prepare('UPDATE procedures SET note=? WHERE title=?').run('Stop the worker first, or the migration waits for its lock.', 'Create the refunds database migration')
 }
+export const sampleDrift = procs => { for (const p of procs) { const n = { 'Keep the cart after sign in': 4, 'Show sync progress': 2, 'Raise the database connection limit': 1 }[p.title]; if (n) p.drift = [{ file: p.writes[0], commits: n }] } }
+export const sampleTeam = roots => roots.map((r, i) => ({ ...r, files: [2, 3, 1][i] ?? 0, inUse: r.project.startsWith('infra') ? 2 : 1, trusted: true, allowed: true }))

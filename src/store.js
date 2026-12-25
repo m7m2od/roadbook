@@ -9,7 +9,7 @@ import { taskKey } from './recall.js'
 
 export const home = () => process.env.SIKKA_HOME || path.join(os.homedir(), '.sikka')
 export const MIN_USES = 3
-const VERSION = 1, DAY = 864e5
+const VERSION = 2, DAY = 864e5
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -51,11 +51,22 @@ export class Store {
     try {
       const { user_version: v } = this.db.prepare('PRAGMA user_version').get()
       if (v > VERSION) throw new Error(`This memory was written by a newer Sikka. Update Sikka to open it.`)
-      // Later versions change the tables here, step by step, after a copy is made.
-      this.db.exec('PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;' + SCHEMA + (v < VERSION ? `PRAGMA user_version=${VERSION};` : ''))
+      this.db.exec('PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;' + SCHEMA + '')
+      if (v < VERSION) this.upgrade(file, v)
     } catch (e) { this.db.close(); if (/not a database|malformed/.test(e.message)) e.message = `The memory file is damaged: ${file}. Bring back a copy with "sikka restore <file>", or start again with "sikka wipe --yes".`; throw e }
     this.expire()
     fs.chmodSync(file, 0o600)
+  }
+  /** Changes older tables to the new form, after a copy is made. */
+  upgrade(file, v) {
+    const has = () => this.db.prepare('PRAGMA table_info(procedures)').all().some(c => c.name === 'avoid'), copy = `${file}.v${v}`
+    if (!has() && this.db.prepare('SELECT count(*) n FROM runs').get().n && !fs.existsSync(copy)) { try { this.backup(copy) } catch (e) { if (!fs.existsSync(copy)) throw e } }
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      // Another program may have done it while this one waited.
+      if (!has()) this.db.exec("ALTER TABLE procedures ADD COLUMN avoid TEXT NOT NULL DEFAULT '[]'; ALTER TABLE procedures ADD COLUMN note TEXT NOT NULL DEFAULT ''; ALTER TABLE procedures ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+      this.db.exec(`PRAGMA user_version=${VERSION}; COMMIT`)
+    } catch (e) { this.db.exec('ROLLBACK'); throw e }
   }
   close() { this.db.close() }
   get(k, fallback) { return this.db.prepare('SELECT v FROM config WHERE k=?').get(k)?.v ?? fallback }
@@ -72,7 +83,7 @@ export class Store {
   /** Removes runs, and procedures not seen again, that are older than the limit. */
   expire(now = Date.now()) {
     if (!this.retention) return 0
-    const old = now - this.retention * DAY, ids = this.db.prepare('SELECT id FROM procedures WHERE updated<?').all(old)
+    const old = now - this.retention * DAY, ids = this.db.prepare("SELECT id FROM procedures WHERE updated<? AND source=''").all(old)
     for (const { id } of ids) this.remove(id)
     this.db.prepare('DELETE FROM recalls WHERE at<?').run(old)
     return ids.length + Number(this.db.prepare('DELETE FROM runs WHERE ended<?').run(old).changes)
@@ -99,10 +110,10 @@ export class Store {
       this.db.prepare('INSERT OR REPLACE INTO runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
         id, String(trace.session_id), scrub(trace.harness || 'unknown', 60), project, root, task, key, trace.started ?? null, ended,
         x.steps.length, trace.tokens ?? null, trace.cost ?? null, trace.model ?? null, x.outcome, x.refused || null, pid, JSON.stringify(x.steps))
-      if (pid) this.db.prepare(`INSERT INTO procedures VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(id) DO UPDATE SET updated=max(updated,excluded.updated), proof=excluded.proof, proof_note=excluded.proof_note, vector=coalesce(excluded.vector,vector)`).run(
+      if (pid) this.db.prepare(`INSERT INTO procedures(id,project,root,task_key,title,kept,needs,writes,makes,verify,proof,proof_note,source_run,created,updated,vector,avoid) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET updated=max(updated,excluded.updated), proof=excluded.proof, proof_note=excluded.proof_note, vector=coalesce(excluded.vector,vector), avoid=excluded.avoid`).run(
         pid, project, root, key, task, JSON.stringify(x.kept), JSON.stringify(x.needs), JSON.stringify(x.writes), JSON.stringify(x.makes),
-        x.verify, x.proof, x.proofNote, id, ended, ended, vector ? new Uint8Array(vector.buffer) : null)
+        x.verify, x.proof, x.proofNote, id, ended, ended, vector ? new Uint8Array(vector.buffer) : null, JSON.stringify(x.avoid))
       // A task that is still going is recorded again and again. Remove the half-finished version of itself.
       if (old?.procedure_id && old.procedure_id !== pid) this.db.prepare(`DELETE FROM procedures WHERE id=? AND source_run=? AND NOT EXISTS(SELECT 1 FROM runs WHERE procedure_id=?) AND NOT EXISTS(SELECT 1 FROM recalls WHERE procedure_id=?)`).run(old.procedure_id, id, old.procedure_id, old.procedure_id)
       this.db.exec('COMMIT')
@@ -124,12 +135,23 @@ export class Store {
         verify: r.verify, proof: r.proof, proofNote: r.proof_note, sourceRun: r.source_run, created: r.created, updated: r.updated,
         vector: r.vector ? new Float32Array(r.vector.slice().buffer) : null, recalled: u.recalled || 0, passes, fails, trust: (passes + 1) / (passes + fails + 2),
         seen: seen.get(r.id) || 0, proven: r.proof === 'strong' || (seen.get(r.id) || 0) >= 2 || passes > 0,
-        mark: marks.get(r.id) || '', missing: [], retired: passes + fails >= MIN_USES && fails > passes ? `Retired: ${fails} of ${passes + fails} later runs failed.` : '',
+        avoid: JSON.parse(r.avoid), note: r.note, source: r.source, mark: marks.get(r.id) || '', missing: [], retired: passes + fails >= MIN_USES && fails > passes ? `Retired: ${fails} of ${passes + fails} later runs failed.` : '',
       }
       if (r.root && fs.existsSync(r.root)) p.missing = p.writes.filter(f => !f.startsWith('~') && !fs.existsSync(path.resolve(r.root, f)))
       return p
     })
   }
+  has(id) { return !!this.db.prepare('SELECT 1 FROM procedures WHERE id=?').get(id) }
+  /** A sentence from a person, handed over with the procedure. */
+  setNote(id, text) { return this.db.prepare('UPDATE procedures SET note=? WHERE id=?').run(scrub(String(text).replace(/\s+/g, ' ').trim(), 300), id).changes > 0 }
+  putTeam(p) {
+    this.db.prepare(`INSERT INTO procedures(id,project,root,task_key,title,kept,needs,writes,makes,verify,proof,proof_note,source_run,created,updated,avoid,note,source) VALUES(?,?,?,?,?,?,?,?,?,?,?,'','',?,?,?,?,'team')
+      ON CONFLICT(id) DO UPDATE SET root=excluded.root, vector=CASE WHEN title=excluded.title THEN vector END, title=excluded.title, task_key=excluded.task_key, kept=excluded.kept, needs=excluded.needs, writes=excluded.writes, makes=excluded.makes, verify=excluded.verify, proof=excluded.proof, updated=excluded.updated, avoid=excluded.avoid, note=excluded.note`)
+      .run(p.id, p.project, p.root, p.taskKey, p.title, JSON.stringify(p.kept), JSON.stringify(p.needs), JSON.stringify(p.writes), JSON.stringify(p.makes), p.verify, p.proof, p.created, p.created, JSON.stringify(p.avoid), p.note)
+  }
+  /** Removes shared procedures whose file is gone. Their results stay, in case the file comes back. */
+  dropTeam(project, keep) { for (const { id } of this.db.prepare("SELECT id FROM procedures WHERE project=? AND source='team'").all(project)) if (!keep.includes(id)) this.db.prepare('DELETE FROM procedures WHERE id=?').run(id) }
+  roots() { return this.db.prepare('SELECT project, root FROM runs GROUP BY project HAVING max(ended) UNION SELECT project, root FROM procedures GROUP BY project').all().filter((r, i, all) => r.root && all.findIndex(o => o.project === r.project) === i) }
   setVector(id, v) { this.db.prepare('UPDATE procedures SET vector=? WHERE id=?').run(new Uint8Array(v.buffer), id) }
   /** 'pinned' is preferred over other ways to do the task, 'paused' is never handed over, '' is neither. */
   mark(id, mark) {

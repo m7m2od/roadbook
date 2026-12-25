@@ -10,6 +10,9 @@ import { render, renderChain } from '../src/recall.js'
 import { onPrompt, plan, recall, record } from '../src/service.js'
 import { AGENTS, hooks, hooksInstalled } from '../src/setup.js'
 import { POLICY_FILE } from '../src/policy.js'
+import { withDrift } from '../src/drift.js'
+import { lessons } from '../src/lessons.js'
+import { FOLDER, share, sync, teamState, trust } from '../src/team.js'
 import { home, projectOf, restore, Store, wipe } from '../src/store.js'
 import { readTranscript } from '../src/transcript.js'
 
@@ -30,8 +33,14 @@ Memory
   recall "<task>"       find how a similar task was done
   show <id>             print one procedure as the agent sees it
   chain "<task>"        build a plan from several procedures
+  note <id> "<text>"     add a sentence that the agent gets with this procedure
+  lessons               dead ends that keep coming back, as lines for CLAUDE.md
   list [--all]          list procedures of this project, or of all projects
   prune <id> | --stale | --retired [--dry-run]
+
+Team (through git, no server)
+  share <id>            write one procedure into .sikka/shared, so that you can commit it
+  trust [--remove]      use the shared procedures of this repository
 
 Your data
   backup <file>         write a copy of the memory
@@ -104,13 +113,14 @@ const commands = {
     say(`Read ${runs} tasks. Stored ${stored}. The dashboard shows why each other task was not stored.`)
   },
   async recall() {
+    { const h = projectOf(process.cwd()); sync(store(), h.root, h.project) }
     const r = await recall(store(), args.join(' '), { project: opt.all ? null : project })
     if (opt.json) return say(JSON.stringify(r.hits.map(h => ({ id: h.proc.id, words: h.lexical, meaning: h.semantic, exact: h.exact, decision: h.decision, reason: h.reason })), null, 2))
     if (!r.hits.length) return say('No matching procedure.')
     for (const h of r.hits) say(`${{ use: 'MATCH  ', suggest: 'related', skip: 'skipped' }[h.decision]}  ${h.proc.id}\n         words ${h.lexical.toFixed(2)}, meaning ${h.semantic.toFixed(2)}. ${h.reason}`)
     say(`${r.ms.toFixed(0)} ms`)
   },
-  show() { const p = store().procedures().find(p => p.id === args[0]); p ? say(render(p)) : fail('No procedure has that id.') },
+  async show() { const p = store().procedures().find(p => p.id === args[0]); p ? say(render((await withDrift([p]))[0])) : fail('No procedure has that id.') },
   async chain() { const { project, root } = projectOf(process.cwd()); say(renderChain(await plan(store(), args.join(' '), project, root))) },
   list() { const ps = store().procedures(opt.all ? null : project); if (opt.json) return say(JSON.stringify(ps.map(({ vector, ...p }) => p), null, 2)); for (const p of ps) say(`${p.id}\n  ${p.title}\n  recalled ${p.recalled}, later runs: ${p.passes} passed, ${p.fails} failed${p.retired ? '. ' + p.retired : ''}${p.missing.length ? '. File missing: ' + p.missing[0] : ''}`); if (!ps.length) say('Nothing is stored for this project yet.') },
   prune() {
@@ -118,6 +128,10 @@ const commands = {
     for (const id of ids) { if (!opt['dry-run']) { s.remove(id); s.note('Procedure removed') } say(`${opt['dry-run'] ? 'Would remove' : 'Removed'} ${id}`) }
     if (!ids.length) say('Nothing to remove.')
   },
+  note() { if (!args[0]) return fail('Give the id of a procedure and a text.'); const s = store(); if (s.procedures().find(p => p.id === args[0])?.source === 'team') return fail('Your team shares this one. Change the note in its file.'); s.setNote(args[0], args.slice(1).join(' ')) ? (s.note(args[1] ? 'Note written' : 'Note removed'), say(args[1] ? 'The agent gets this note with the procedure.' : 'The note is removed.')) : fail('No procedure has that id.') },
+  lessons() { const { items } = lessons(store().runs().filter(r => opt.all || r.project === project)); say(items.map(i => '- ' + i.line).join('\n') || 'No dead end has come back yet.') },
+  share() { const s = store(), p = s.procedures().find(p => p.id === args[0]); if (!p) return fail('No procedure has that id.'); const f = share(p); s.note('Procedure shared'); say(`Written to ${path.join(p.root, f)}\nRead it, then commit it. Your team gets it after "sikka trust" in this repository.`) },
+  trust() { const s = store(), { root, project } = projectOf(process.cwd()); trust(s, project, !opt.remove); sync(s, root, project); s.note(opt.remove ? 'Team memory no longer trusted' : 'Team memory trusted', project); say(opt.remove ? 'Shared procedures of this repository are no longer used.' : `Shared procedures of this repository are used now: ${s.procedures(project).filter(p => p.source === 'team').length}. This includes files that arrive later, so review ${FOLDER} like code.`) },
   backup() { if (!args[0]) return fail('Give a file name.'); store().backup(path.resolve(args[0])); store().note('Copy written'); say(`Copy written to ${args[0]}. It holds everything in the memory, so keep it private.`) },
   restore() { if (!args[0]) return fail('Give a file name.'); const kept = restore(path.resolve(args[0])); store().note('Copy put back'); say(`Done. The earlier memory is in ${kept}`) },
   retention() { const n = Number(args[0]); if (!args[0] || !Number.isInteger(n) || n < 0) return fail('Give a whole number of days, or 0 to keep everything.'); const s = store(); s.set('retention', n); s.note('Days to keep', n || 'no limit'); say(`${s.retention ? `Anything older than ${s.retention} days is removed.` : 'Nothing is removed by age.'} Removed now: ${s.expire()}`) },
@@ -134,7 +148,7 @@ const commands = {
     for (const p of s.procedures()) { const v = await embed(p.title); if (v) s.setVector(p.id, v) }
     await openDash(s, true)
   },
-  async status() { const s = store(), ps = s.procedures(); say(`Memory:      ${{ on: 'learning and recalling', 'read-only': 'recall only', off: 'off' }[s.consent]}\nHooks:       ${hooksInstalled() ? 'installed' : 'not installed (sikka hooks)'}\nMeaning:     ${await embed('test') ? 'ready' : 'no model (sikka model)'}\nProcedures:  ${ps.length} in ${new Set(ps.map(p => p.project)).size} projects\nKept for:    ${s.retention ? s.retention + ' days' : 'no limit'}${s.policy.managed ? `\nRules:       set by your administrator in ${POLICY_FILE}` : ''}${s.policy.problem ? '\n' + s.policy.problem : ''}\nStored in:   ${s.dir}`); const log = path.join(home(), 'hook-errors.log'); if (fs.existsSync(log)) say(`Hook errors: see ${log}`) },
+  async status() { const s = store(), here = projectOf(process.cwd()), team = teamState(s, here.root, here.project), ps = s.procedures(); say(`Memory:      ${{ on: 'learning and recalling', 'read-only': 'recall only', off: 'off' }[s.consent]}\nHooks:       ${hooksInstalled() ? 'installed' : 'not installed (sikka hooks)'}\nMeaning:     ${await embed('test') ? 'ready' : 'no model (sikka model)'}\nProcedures:  ${ps.length} in ${new Set(ps.map(p => p.project)).size} projects\nKept for:    ${s.retention ? s.retention + ' days' : 'no limit'}${s.policy.managed ? `\nRules:       set by your administrator in ${POLICY_FILE}` : ''}${s.policy.problem ? '\n' + s.policy.problem : ''}${team.files ? `\nTeam:        ${team.files} shared here, ${team.trusted ? 'trusted' : 'not used. Read them, then run "sikka trust"'}` : ''}\nStored in:   ${s.dir}`); const log = path.join(home(), 'hook-errors.log'); if (fs.existsSync(log)) say(`Hook errors: see ${log}`) },
   async mcp() { const { serveMcp } = await import('../src/mcp.js'); await serveMcp(store()) },
 }
 let opened

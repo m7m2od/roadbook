@@ -4,11 +4,15 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { embed, MODEL } from './embed.js'
+import { withDrift } from './drift.js'
 import { extract } from './extract.js'
+import { lessons } from './lessons.js'
 import { commonFiles, render, renderChain, RULES, tokens, toSkill } from './recall.js'
 import { plan, recall, record, savings } from './service.js'
 import { hooksInstalled } from './setup.js'
 import { firstLine, MIN_USES } from './store.js'
+import { share, sync, teamState, trust } from './team.js'
+import { sampleDrift, sampleTeam } from './sample.js'
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url))
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' }
@@ -35,15 +39,17 @@ function bench() {
   return { retrieval: files.includes('retrieval.json') ? read('retrieval.json') : null, agent: files.filter(f => /^agent-.*\.json$/.test(f)).sort().map(f => { const { arms, ...r } = read(f); return r }) }
 }
 
-function state(store, sample) {
+async function state(store, sample) {
+  const roots = store.roots(); for (const r of roots) sync(store, r.root, r.project)
   const worth = savings(store.runs()), procs = store.procedures(), runs = store.runs().map(({ steps, ...r }) => ({ ...r, cut: steps.filter(s => !s.kept).length }))
+  if (sample) sampleDrift(procs); else await withDrift(procs)
   // What each run with memory saved against the middle run without it. Below zero means it cost more.
   for (const r of runs) {
     const pair = r.arm === 'memory' && r.outcome === 'passed' && worth.pairs.find(p => p.id === r.recalled_id)
     if (pair) r.saved = Object.fromEntries(['calls', 'tokens', 'cost'].map(k => [k, pair[k][0] === null || r[k] === null ? null : pair[k][0] - r[k]]))
   }
   return { version: store.version(), sample, consent: store.consent, holdout: store.holdout, hooks: hooksInstalled(), home: store.dir.replace(process.env.HOME, '~'), rules: { ...RULES, minUses: MIN_USES }, model: MODEL, policy: store.policy, retention: store.retention, exclude: store.exclude, audit: store.audit(30),
-    procedures: procs.map(plain), runs, edges: edges(procs), savings: worth, bench: bench() }
+    procedures: procs.map(plain), runs, edges: edges(procs), savings: worth, bench: bench(), team: sample ? sampleTeam(roots) : roots.filter(r => fs.existsSync(r.root)).map(r => ({ ...teamState(store, r.root, r.project), inUse: procs.filter(p => p.project === r.project && p.source === 'team').length })) }
 }
 
 async function api(store, sample, req, body) {
@@ -61,10 +67,15 @@ async function api(store, sample, req, body) {
     return { ...c, text: renderChain(c), steps: c.steps.map(s => ({ ...s, proc: undefined, id: s.proc.id, title: s.proc.title, verify: s.proc.verify, writes: s.proc.writes })) }
   }
   if (at === 'POST /api/consent') { if (!['on', 'read-only', 'off'].includes(body.consent)) throw Object.assign(new Error('Unknown choice.'), { status: 400 }); store.set('consent', body.consent); store.note('Memory setting', body.consent); return { consent: body.consent } }
-  if (at === 'GET /api/version') return { version: store.version() }
+  if (at === 'GET /api/version') { for (const r of store.roots()) sync(store, r.root, r.project); return { version: store.version() } }
+  if (at === 'GET /api/lessons') return lessons(store.runs())
+  const told = (ok, message) => { if (!ok) throw Object.assign(new Error(message), { status: 400 }) }
+  if (at === 'POST /api/note') { told(typeof body.text === 'string' && body.text.length <= 300, 'A note can have up to 300 characters.'); told(store.procedures().find(p => p.id === need('id'))?.source !== 'team', 'Your team shares this one. Change the note in its file.'); told(store.setNote(body.id, body.text), 'This procedure no longer exists.'); store.note(body.text.trim() ? 'Note written' : 'Note removed'); return { ok: true } }
+  if (at === 'POST /api/share') { told(!sample, 'Sample data cannot be shared.'); const p = store.procedures().find(p => p.id === need('id')); told(p, 'This procedure no longer exists.'); let file; try { file = share(p) } catch (e) { told(false, e.message) } store.note('Procedure shared'); return { file } }
+  if (at === 'POST /api/trust') { told(!sample, 'Sample data cannot be changed here.'); const r = store.roots().find(r => r.project === need('project')); told(r, 'This project is not known.'); try { trust(store, r.project, body.trust === true) } catch (e) { told(false, e.message) } sync(store, r.root, r.project); store.note(body.trust === true ? 'Team memory trusted' : 'Team memory no longer trusted', r.project); return { ok: true } }
   if (at === 'POST /api/mark') { if (!['pinned', 'paused', ''].includes(body.mark)) throw Object.assign(new Error('Unknown choice.'), { status: 400 }); store.mark(need('id'), body.mark); store.note(body.mark === 'pinned' ? 'Pinned' : body.mark === 'paused' ? 'Paused' : 'Pin or pause removed'); return { mark: body.mark } }
   if (at === 'POST /api/holdout') { if (!(body.share >= 0 && body.share <= 0.5)) throw Object.assign(new Error('Choose a share from 0 to 0.5.'), { status: 400 }); store.set('holdout', body.share); store.note('Share held back', `${Math.round(body.share * 100)}%`); return { holdout: body.share } }
-  if (at === 'POST /api/remove') { const removed = store.remove(need('id')); if (removed) store.note('Procedure removed'); return { removed } }
+  if (at === 'POST /api/remove') { if (store.procedures().find(p => p.id === need('id'))?.source === 'team') throw Object.assign(new Error('Your team shares this one. Delete its file in .sikka/shared, or pause it here.'), { status: 400 }); const removed = store.remove(need('id')); if (removed) store.note('Procedure removed'); return { removed } }
   // The two endpoints other tools can call. "extract" stores nothing, "ingest" stores the run if learning is on.
   if (at === 'POST /v1/extract' || at === 'POST /v1/ingest') {
     need('session_id'); need('task_description')
