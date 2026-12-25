@@ -32,37 +32,60 @@ nav{display:flex;gap:24px;margin-left:auto}
 nav a{color:var(--soft);text-decoration:none;font-size:15.5px}
 nav a:hover{color:var(--ink)}
 
-.hero{position:relative;height:100svh;min-height:700px;max-height:1060px;overflow:hidden}
-.hero canvas{position:absolute;inset:0;width:100%;height:100%;-webkit-mask-image:linear-gradient(90deg,transparent max(30px,24%),#000 56%);mask-image:linear-gradient(90deg,transparent max(30px,24%),#000 56%)}
-.say{position:absolute;left:var(--side);top:47%;transform:translateY(-56%);width:min(500px,38vw)}
-.say p{margin:26px 0 32px;font-size:20px;line-height:1.5;color:#C3CFE3;max-width:25em}
-.try{position:absolute;left:var(--side);right:var(--side);bottom:34px}
-.try>p:first-child{font-weight:500;margin-bottom:12px}
-.tasks{display:flex;flex-wrap:wrap;gap:8px}
+.journey{height:680vh}
+.stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden}
+#land{position:absolute;inset:0;width:100%;height:100%}
+.scene{position:absolute;left:var(--side);transition:opacity .35s,visibility .35s}
+.journey:not([data-at=open]) .open,.journey[data-at=open] .calls,.journey:not([data-at=after]) .after{opacity:0;visibility:hidden}
+.open{top:50%;transform:translateY(-52%);width:min(560px,46vw)}
+.open p{margin:26px 0 32px;font-size:20px;line-height:1.5;color:#D3DDEE;max-width:25em}
+.open .cue{margin:44px 0 0;font-size:16px;color:var(--soft)}
+.calls{top:108px;bottom:36px;width:min(430px,38vw)}
+.calls h2{font-size:clamp(28px,2.9vw,42px);display:grid}
+.calls h2 span{grid-area:1/1;transition:opacity .3s}
+.journey[data-at=run] [data-when=keep],.journey:is([data-at=keep],[data-at=after]) [data-when=run]{opacity:0}
+.calls ol{margin-top:26px;font-size:15.5px;line-height:1.4}
+.calls li{position:relative;padding:0 0 0 24px;height:29px;opacity:.3;white-space:nowrap;transition:opacity .25s,height .45s ease}
+.calls li::before{content:"";position:absolute;left:1px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--ink)}
+.calls li.cut::before{background:none;border:1.5px solid var(--soft)}
+.calls li b{font-weight:500;margin-right:7px}
+.calls li code{font-size:13.5px}
+.calls li p{font-size:14px;color:var(--soft);white-space:normal;opacity:0;transition:opacity .2s;max-width:23em}
+.calls li.past{opacity:.72}
+.calls li.now{opacity:1}
+.calls li.now.cut{height:70px}.calls li.now p{opacity:1}
+.journey:is([data-at=keep],[data-at=after]) .calls .cut{height:0;opacity:0;visibility:hidden}
+.journey:is([data-at=keep],[data-at=after]) .calls li{opacity:1}
+.journey:is([data-at=keep],[data-at=after]) .calls li::before{background:var(--amber)}
+.after{left:auto;right:var(--side);bottom:44px;width:min(450px,40vw);padding:24px 26px;background:var(--night);border-radius:18px}
+.after pre{margin:14px 0;padding-left:16px;border-left:3px solid var(--amber);font-size:12.5px;white-space:pre-wrap}
+.after p{font-size:15px;color:var(--soft)}
+/* Without WebGL the same story is a plain page. */
+.flat .journey{height:auto}.flat #land{display:none}.flat .stage{position:static;height:auto;overflow:visible;padding-top:130px}
+.flat .scene{position:static;transform:none;opacity:1!important;visibility:visible!important;width:auto;max-width:640px;margin:0 var(--side) 70px}
+.flat .calls li{height:auto;opacity:1;white-space:normal;padding-block:4px}.flat .calls li p{opacity:1}.flat .cue,.flat [data-when=run]{display:none}
+
+.tasks{display:flex;flex-wrap:wrap;gap:8px;margin:36px 0 16px}
 .tasks button{min-height:42px;padding:0 16px;font-weight:400;font-size:15.5px;background:var(--land)}
 .tasks button[aria-pressed=true]{border-color:var(--amber);background:#2A2114}
-.answer{min-height:26px;margin-top:14px;color:var(--soft);font-size:15.5px}
-.answer strong{font-weight:500;color:var(--ink)}
+.table{position:relative;height:600px;border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.table canvas{position:absolute;inset:0;width:100%;height:100%}
+.answer{position:absolute;right:16px;top:16px;width:404px;max-height:calc(100% - 32px);overflow:auto;padding:22px 24px;background:#0F1624;border-radius:14px}
+.answer:empty{display:none}
+.answer p{margin-top:6px;font-size:15.5px;color:var(--soft)}
+.answer pre{margin-top:16px;padding-left:14px;border-left:3px solid var(--amber);font-size:12.5px;white-space:pre-wrap}
+.does-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px 72px;align-items:center}
+.does-row+.does-row{margin-top:clamp(80px,9vw,130px)}
+.does-row h2{font-size:clamp(30px,3.3vw,46px)}
+.does-row p{margin-top:18px;font-size:18px;color:#C3CFE3;max-width:32em}
+.does-row p.soft{font-size:15.5px;color:var(--soft)}
+.paper{padding:26px 28px;background:var(--land);border-radius:18px;font-size:13.5px;white-space:pre-wrap}
+.paper mark{background:none;color:var(--amber)}
+.company>h2{margin-bottom:8px}
 
 .wrap{padding:0 var(--side)}
-main>section:not(.hero){margin-top:clamp(110px,14vw,190px)}
+main>section:not(.journey){margin-top:clamp(110px,14vw,190px)}
 .lead{margin-top:22px;max-width:36em;font-size:19px;color:#C3CFE3}
-.run{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:64px;margin-top:52px;align-items:start}
-.pick{display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:var(--raise)}
-.pick button{min-height:36px;padding:0 15px;border:0;border-radius:9px;background:none;color:var(--soft);font-size:15px}
-.pick button[aria-pressed=true]{background:var(--night);color:var(--ink)}
-.trail{margin:26px 0 0 8px;border-left:3px solid #46587A;transition:border-color .4s}
-.trail li{position:relative;padding:7px 0 7px 28px;max-height:90px;transition:max-height .45s ease,opacity .3s,padding .45s ease}
-.trail li::before{content:"";position:absolute;left:-9px;top:15px;width:11px;height:11px;border-radius:50%;background:var(--night);border:2px solid var(--ink)}
-.trail b{font-weight:500;margin-right:6px}
-.trail .end::before{background:var(--amber);border-color:var(--amber);box-shadow:0 0 0 5px rgba(255,181,71,.2)}
-.trail .cut{margin-left:28px;color:var(--soft)}
-.trail .cut::before{left:-31px;top:20px;width:26px;height:0;border:0;border-top:2px solid #46587A;border-radius:0;background:none}
-.trail .cut p{font-size:14.5px;line-height:1.4}
-.trail.short{border-color:var(--amber)}
-.trail.short .cut{max-height:0;padding-block:0;opacity:0;overflow:hidden;visibility:hidden}
-.note{position:sticky;top:110px}
-.note pre{margin:16px 0 14px;padding:20px 22px;white-space:pre-wrap;background:var(--land);border-left:3px solid var(--amber);border-radius:0 14px 14px 0}
 .three{display:grid;grid-template-columns:repeat(3,1fr);gap:48px;margin-top:48px}
 .three p,.two p{margin-top:10px;color:#C3CFE3}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:48px;margin:44px 0 30px;max-width:820px}
@@ -91,13 +114,17 @@ summary::marker{color:var(--soft)}
 details p{padding:0 0 24px;color:#C3CFE3;max-width:42em}
 footer{display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between;margin-top:150px;padding-block:34px;border-top:1px solid var(--line);color:var(--soft);font-size:15.5px}
 @media(max-width:960px){
-  .hero{height:auto;max-height:none;padding:108px 0 0;display:flex;flex-direction:column}
-  .say,.try{position:relative;inset:auto;transform:none;width:auto;padding:0 var(--side)}
-  .hero canvas{position:static;height:44svh;margin:0;pointer-events:none;order:2;-webkit-mask-image:none;mask-image:none}
-  .try{order:3}
-  .run,.three,.two{grid-template-columns:minmax(0,1fr);gap:36px}
-  .note{position:static}
-  .answer{min-height:52px}
+  .three,.two,.does-row{grid-template-columns:minmax(0,1fr);gap:32px}
+  .open{top:100px;transform:none;width:auto;right:var(--side)}
+  .open p{margin:18px 0 24px;font-size:18px}.open .cue{margin-top:24px}
+  .calls{top:92px;bottom:auto;width:auto;right:var(--side)}
+  .calls ol{margin-top:14px}
+  .journey[data-at=run] .calls li:not(.now){height:0;opacity:0;visibility:hidden}
+  .journey[data-at=after] .calls{opacity:0;visibility:hidden}
+  .after{left:12px;right:12px;bottom:12px;width:auto;padding:18px 20px}.after pre{font-size:11.5px}
+  .table{height:auto;border:0;border-radius:0;overflow:visible}.table canvas{position:static;display:block;height:380px;border-radius:16px;pointer-events:none}
+  .answer{position:static;width:auto;max-height:none;margin-top:12px}
+  .flat .scene{margin:0 0 56px;padding:0 var(--side)}
 }
 @media(max-width:600px){
   nav{display:none}header .button{margin-left:auto}

@@ -37,6 +37,8 @@ export function parse(raw) {
   }
 }
 
+/** What a shared file holds: no run, no person, no folder of this computer. */
+export const toFile = ({ title, kept, needs, writes, makes, verify, proof, avoid, note, created }) => ({ format: 1, title, kept: kept.map(s => ({ class: s.class, target: s.target })), needs, writes, makes, verify, proof, avoid, note, created })
 /** Writes the file. Whether it is committed stays with the person. */
 export function share(p) {
   if (p.source === 'team') throw new Error('It is shared already.')
@@ -44,9 +46,9 @@ export function share(p) {
   if (!p.root || !fs.existsSync(p.root)) throw new Error('The project folder is not on this computer.')
   if (path.join(p.root, '.sikka') === path.resolve(home())) throw new Error('This project is your home folder, where the private memory is. It cannot be shared from here.')
   for (const f of ['.sikka', FOLDER]) { const at = path.join(p.root, f); fs.mkdirSync(at, { recursive: true }); if (!fs.lstatSync(at).isDirectory()) throw new Error(`${f} is a link. Sikka does not write through it.`) }
-  const file = path.join(p.root, FOLDER, p.id + '.json'), { title, needs, writes, makes, verify, proof, avoid, note, created } = p
+  const file = path.join(p.root, FOLDER, p.id + '.json')
   if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('The file is a link. Sikka does not write through it.')
-  fs.writeFileSync(file, JSON.stringify({ format: 1, title, kept: p.kept.map(s => ({ class: s.class, target: s.target })), needs, writes, makes, verify, proof, avoid, note, created }, null, 2) + '\n')
+  fs.writeFileSync(file, JSON.stringify(toFile(p), null, 2) + '\n')
   return path.join(FOLDER, p.id + '.json')
 }
 

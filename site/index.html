@@ -12,45 +12,61 @@
 <meta property="og:type" content="website">
 <!--og-->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B1220'/%3E%3Cpath d='M8 25V17q0-5 5-5h6q5 0 5-5' fill='none' stroke='%23FFB547' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
-<link rel="preload" href="fonts/host-grotesk-300.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="land.js"><link rel="preload" href="fonts/host-grotesk-300.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
   <a class="brand" href="#main"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 27V18q0-5 5-5h6q5 0 5-5V5"/></svg>Sikka</a>
-  <nav aria-label="Main"><a href="#how">How it works</a><a href="#results">Results</a><a href="#privacy">Privacy</a></nav>
+  <nav aria-label="Main"><a href="#how">How it works</a><a href="#ask">Try it</a><a href="#results">Results</a><a href="#privacy">Privacy</a></nav>
   <a class="button" href="#install">Install</a>
 </header>
 
 <main id="main">
-<section class="hero">
-  <canvas aria-hidden="true"></canvas>
-  <div class="say">
-    <h1>Your agent has solved this before.</h1>
-    <p>Then it forgot. Sikka keeps the way that worked, and hands it back when the task returns.</p>
-    <div class="row"><a class="button lamp" href="#install">Install Sikka</a><a class="button" href="#how">See how it works</a></div>
-  </div>
-  <div class="try">
-    <p id="try-label">Give it a task</p>
-    <div class="tasks" role="group" aria-labelledby="try-label"></div>
-    <p class="answer" role="status"></p>
+<section class="journey" id="how" aria-label="One task, from the first run to a memory">
+  <div class="stage">
+    <canvas id="land" aria-hidden="true"></canvas>
+    <div class="scene open">
+      <h1>Your agent has solved this before.</h1>
+      <p>Then it forgot. Sikka keeps the way that worked, and hands it back when the task returns.</p>
+      <div class="row"><a class="button lamp" href="#install">Install Sikka</a><a class="button" href="#ask">Try it on this page</a></div>
+      <p class="cue">Scroll to follow one real run</p>
+    </div>
+    <div class="scene calls">
+      <h2><span data-when="run">The first time, it searches.</span><span data-when="keep">Fourteen calls. Seven mattered.</span></h2>
+      <ol><!--trail--></ol>
+    </div>
+    <div class="scene after">
+      <h3>Next time, it starts with this</h3>
+      <pre><!--note--></pre>
+      <p>About <!--tokens--> tokens, chosen by fixed rules. No AI model decides what to keep.</p>
+    </div>
   </div>
 </section>
 
-<section id="how" class="wrap">
-  <h2>Fourteen calls. Seven mattered.</h2>
-  <p class="lead">A first run is full of failed tests, searches and second looks. Fixed rules cut them away and keep the road from the first file to the final proof. No AI model decides, so the same run always gives the same result.</p>
-  <div class="run">
-    <div>
-      <div class="pick" role="group" aria-label="Steps to show"><button type="button" aria-pressed="true" data-cut="show">The whole run</button><button type="button" aria-pressed="false" data-cut="hide">What it keeps</button></div>
-      <ol class="trail"><!--trail--></ol>
-    </div>
-    <div class="note">
-      <h3>What the agent gets next time</h3>
-      <pre><!--note--></pre>
-      <p class="soft">About <!--tokens--> tokens. The task is from the sample data. The output is real.</p>
-    </div>
+<section class="ask wrap" id="ask">
+  <h2>Ask the memory something.</h2>
+  <p class="lead">This is the product's own map, with sample data and the matcher's real answers. Try the last one: a wrong road costs more than no road, so it stays silent.</p>
+  <div class="tasks" role="group" aria-label="Tasks to try"></div>
+  <div class="table">
+    <canvas id="map" aria-hidden="true"></canvas>
+    <div class="answer" role="status"></div>
+  </div>
+</section>
+
+<section class="wrap does">
+  <div class="does-row">
+    <div><h2>It also says where not to go.</h2><p>The note carries the commands that never worked, the files that changed since, and one sentence from you. Your agent checks before it trusts.</p></div>
+    <pre class="paper"><!--warn--></pre>
+  </div>
+  <div class="does-row">
+    <div><h2>Your team gets it with the next pull.</h2><p>Share a procedure, and it becomes a file in your repository. You review it like code. There is no server and no account, and it is used only by people who trust the project.</p></div>
+    <pre class="paper"><!--file--></pre>
+  </div>
+  <div class="does-row">
+    <div><h2>Repeated dead ends become instructions.</h2><p>Sikka finds what your agents get wrong again and again, and writes the lines for your CLAUDE.md. Copy them once, and every new session starts with them.</p></div>
+    <pre class="paper"><!--lessons--></pre>
   </div>
 </section>
 
@@ -58,7 +74,7 @@
   <h2>It is hard to get into this memory.</h2>
   <div class="three">
     <div><h3>No proof, no memory</h3><p>A run is kept only if something changed and a command then passed. A test or a build counts at once. Anything weaker must work a second time.</p></div>
-    <div><h3>One way, or silence</h3><p>The agent gets one procedure at most. If nothing is close enough, it gets nothing, because a wrong road costs more than no road.</p></div>
+    <div><h3>One way, or silence</h3><p>The agent gets one procedure for a task at most. If nothing is close enough, it gets nothing.</p></div>
     <div><h3>What fails is retired</h3><p>Sikka watches later runs. A way that fails more often than it passes is taken out of use, and so is one whose files are gone.</p></div>
   </div>
 </section>
@@ -70,7 +86,7 @@
 
 <section id="results" class="wrap">
   <h2>What we measured</h2>
-  <p class="lead">Small gains on a strong model, uncertain ones on a small model. All rounds are here, also the one that showed nothing.</p>
+  <p class="lead">Small gains on a strong model, uncertain ones on a small model. All rounds are here, also the one that showed nothing. They were run before the note could carry warnings.</p>
   <div class="scroll" tabindex="0" role="region" aria-label="Results"><table>
     <thead><tr><th>Test</th><th class="n">Without</th><th class="n">With Sikka</th><th>Change</th></tr></thead>
     <tbody><!--results--></tbody>
@@ -85,6 +101,19 @@
     <div><h3>Never stored</h3><p>File contents. Command output. The conversation.</p></div>
   </div>
   <p class="soft">There is no account and no tracking, and the dashboard opens only with a key made on your machine. Keys, passwords and email addresses are removed by pattern before saving, so an unusual secret typed into a command can still get through. After installing, only <code>sikka model</code> downloads anything.</p>
+</section>
+
+<section class="wrap company">
+  <h2>For a whole company</h2>
+  <div class="does-row">
+    <div><p>An administrator can limit learning, set how long data is kept, block folders and switch team sharing off. One file on each computer does it, and users cannot go past it.</p><p>Backup, restore, a change log and full deletion are built in.</p><p class="soft">Not available: single sign-on, roles and central reports. An outside security test has not been done yet.</p></div>
+    <pre class="paper">{
+  "learning": "on",
+  "retentionDays": 90,
+  "team": true,
+  "exclude": ["/work/customer-data"]
+}</pre>
+  </div>
 </section>
 
 <section id="install" class="wrap">
@@ -105,7 +134,7 @@
   <details><summary>How is it related to Memorable?</summary><p><a href="https://www.memorable.sh">Memorable</a> inspired it. Sikka is a separate project with its own code and design, and is not connected to it.</p></details>
 </section>
 </main>
-<footer class="wrap"><p>Sikka (سكة) means a path.</p><a href="#main">Back to the map</a></footer>
+<footer class="wrap"><p>Sikka (سكة) means a path.</p><a href="#main">Back to the top</a></footer>
 <script type="module" src="site.js"></script>
 </body>
 </html>
