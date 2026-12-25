@@ -21,7 +21,7 @@ void main(){
   float k=w.y/1.25, f=fwidth(k), l=1.-smoothstep(0.,1.4,abs(fract(k-.5)-.5)/f), b=1.-smoothstep(0.,1.7,abs(fract(k/4.-.5)-.5)/fwidth(k/4.));
   float far=distance(eye,w); c+=vec3(.36,.5,.78)*(l*.2+b*.34)*exp(-far*.013)*smoothstep(1.1,.35,f);
   float d=w.x-road(w.z); vec3 amber=vec3(1.,.62,.2);
-  c+=amber*(exp(-d*d*.09)*.34+exp(-abs(d)*.17)*.13)*smoothstep(lit-3.,lit+3.,w.z)*(.45+.55*max(n.y,0.))*step(w.z,8.);
+  c+=amber*(exp(-d*d*.09)*.34+exp(-abs(d)*.17)*.13)*smoothstep(lit-3.,lit+3.,w.z)*(.45+.55*max(n.y,0.))*smoothstep(15.,3.,w.z);
   float r=distance(head,w); c+=mix(vec3(.62,.76,1.),amber,warm)*exp(-r*.3)*.55;
   o=vec4(mix(vec3(${NIGHT}),c,exp(-pow(far*.0092,2.))*smoothstep(75.,45.,abs(w.x))),1.); }`
 const LINE_V = `#version 300 es
@@ -31,9 +31,9 @@ const LINE_F = `#version 300 es
 precision highp float; in vec3 a; in vec3 w; out vec4 o; uniform float now, lit, dim; uniform vec3 eye;
 void main(){ if(a.y>now) discard; float x=abs(a.x), core=smoothstep(.22,.12,x), glow=exp(-x*x*7.)*(1.-x);
   float on=(1.-a.z)*smoothstep(lit-1.,lit+1.,w.z); vec3 c=mix(vec3(.72,.83,1.),vec3(1.,.69,.27),on);
-  float s=mix(1.,dim,a.z)*exp(-pow(distance(eye,w)*.007,2.)); o=vec4(c*(core+glow*(.22+.5*on))*s,1.); }`
+  float s=mix(1.,dim,a.z)*exp(-pow(distance(eye,w)*.007,2.)); o=vec4(c*min(1.,core*.95+glow*(.2+.4*on))*s,1.); }`
 const DOT_V = `#version 300 es
-in vec3 p; in vec3 q; uniform mat4 m; uniform float now, size, lit; out vec3 a; out float on; void main(){ a=q; on=(1.-q.z)*step(lit,p.z); gl_Position=m*vec4(p,1.); gl_PointSize=q.y>now?0.:q.x*size/gl_Position.w; }`
+in vec3 p; in vec3 q; uniform mat4 m; uniform float now, size, lit; out vec3 a; out float on; void main(){ a=q; on=(1.-q.z)*step(lit,p.z); gl_Position=m*vec4(p,1.); gl_PointSize=q.y>now?0.:min(q.x*size/gl_Position.w,size*.042); gl_Position.z-=3./gl_Position.w; }`
 const DOT_F = `#version 300 es
 precision highp float; in vec3 a; in float on; out vec4 o; uniform float dim; void main(){ float r=length(gl_PointCoord-.5)*2.; if(r>1.) discard;
   float s=smoothstep(.34,.24,r)+pow(1.-r,2.5)*.5; o=vec4(mix(vec3(.82,.9,1.),vec3(1.,.71,.3),a.z>.5?0.:on)*s*(a.z==1.?dim:1.),1.); }`
@@ -51,14 +51,14 @@ export function createLand(canvas, kept) {
   const total = kept.filter(Boolean).length, zOf = k => mix(Z0, Z1, k / total), legs = []; let done = 0
   kept.forEach((yes, i) => {
     if (yes) { const a = zOf(done), b = zOf(++done); legs.push(t => { const z = mix(a, b, t); return [roadX(z), z] }) }
-    else { const z = zOf(done) - 1.5, side = rnd(i, 3) > 0.5 === i % 3 > 0 ? 1 : -1, x = roadX(z), len = 9 + rnd(i, 7) * 7, turn = (rnd(i, 9) - 0.6) * 12; legs.push(t => { const u = t < 0.62 ? t / 0.62 : 1 - (t - 0.62) / 0.38; return [x + side * len * u, z + turn * u * u + Math.sin(u * 5) * 0.9 * u] }) }
+    else { const z = zOf(done), side = rnd(i, 3) > 0.5 === i % 3 > 0 ? 1 : -1, x = roadX(z), len = 9 + rnd(i, 7) * 7, turn = (rnd(i, 9) - 0.6) * 12; legs.push(t => { const u = t < 0.62 ? t / 0.62 : 1 - (t - 0.62) / 0.38; return [x + side * len * u, z + turn * u * u + Math.sin(u * 5) * 0.9 * u] }) }
   })
   const line = [], dots = [], up = 0.22
   const strip = (at, from, to, reach, dead, wide) => { const N = 44, pts = Array.from({ length: N + 1 }, (_, i) => at(mix(from, to, i / N))); for (let i = 0; i < N; i++) { const side = j => { const a = pts[Math.max(0, j - 1)], b = pts[Math.min(N, j + 1)], k = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / k * wide, nz = (b[0] - a[0]) / k * wide; return [-1, 1].map(s => { const x = pts[j][0] + nx * s, z = pts[j][1] + nz * s; return [x, Math.max(height(x, z), height(pts[j][0], pts[j][1])) + up, z, s, reach + mix(from, to, j / N), dead] }) }, [a, b] = side(i), [c, d] = side(i + 1); line.push(...a, ...b, ...c, ...c, ...b, ...d) } }
-  legs.forEach((at, i) => { strip(at, 0, kept[i] ? 1 : 0.62, i, kept[i] ? 0 : 1, kept[i] ? 1.5 : 0.95); const [x, z] = at(kept[i] ? 1 : 0.62); dots.push(x, height(x, z) + 0.5, z, kept[i] ? 2.1 : 1.3, i + (kept[i] ? 0.96 : 0.6), kept[i] ? 0 : 1) })
+  legs.forEach((at, i) => { strip(at, 0, kept[i] ? 1 : 0.62, i, kept[i] ? 0 : 1, kept[i] ? 1.15 : 0.8); const [x, z] = at(kept[i] ? 1 : 0.62); dots.push(x, height(x, z) + 0.5, z, kept[i] ? 2.1 : 1.3, i + (kept[i] ? 0.96 : 0.6), kept[i] ? 0 : 1) })
   dots.push(roadX(Z0), height(roadX(Z0), Z0) + 0.5, Z0, 1.6, -1, 0)
   // Other places that are known already
-  for (let i = 0, n = 0; n < 34 && i < 400; i++) { const x = -52 + rnd(i, 21) * 104, z = 18 - rnd(i, 22) * 150; if (Math.abs(x - roadX(z)) > 13) { n++; dots.push(x, height(x, z) + 0.4, z, 0.8 + rnd(i, 23) * 0.8, -1, 2) } }
+  for (let i = 0, n = 0; n < 34 && i < 400; i++) { const x = -52 + rnd(i, 21) * 104, z = 18 - rnd(i, 22) * 150; if (x - roadX(z) > 13) { n++; dots.push(x, height(x, z) + 0.4, z, 0.8 + rnd(i, 23) * 0.8, -1, 2) } }
   const A = program(LAND_V, LAND_F), L = program(LINE_V, LINE_F), D = program(DOT_V, DOT_F), ground = mesh(land, idx), lines = mesh(line), points = mesh(dots)
 
   let to = null, cam = null, frame = 0, seen = true, view = null; const still = matchMedia('(prefers-reduced-motion: reduce)')
@@ -70,15 +70,15 @@ export function createLand(canvas, kept) {
   const place = now => { const i = clamp(Math.floor(now), 0, legs.length - 1), [x, z] = legs[i](clamp(now - i)); return [x, height(x, z) + 0.6, z] }
   const roadAt = now => { const i = Math.floor(clamp(now, 0, legs.length - 0.001)), before = kept.slice(0, i).filter(Boolean).length; return zOf(before + (kept[i] ? clamp(now - i) : 0)) }
 
-  /** s: { now: calls done, lit: 0..1 of the road, dim: brightness of dead ends, high: 0..1 above the first view, wide: 0..1 to see the whole road } */
+  /** s: { now: calls done, at: the call that the camera follows, lit: 0..1 of the road, dim: brightness of dead ends, high: 0..1 above the first view, wide: 0..1 to see the whole road } */
   function set(s) {
     // The camera follows the road, not the dead ends, so it does not shake.
-    const z = still.matches ? mix(Z0, Z1, 0.4) : (roadAt(s.now) + roadAt(s.now - 0.7) + roadAt(s.now + 0.7)) / 3, x = roadX(z), blend = (a, b, t) => a.map((v, i) => mix(v, b[i], t)), wide = still.matches ? 1 : s.wide, high = still.matches ? 0 : s.high
-    const near = { eye: [x * 0.72 + 5, 15, z + 21], look: [x, 1, z - 7] }, first = { eye: [16, 27, 43], look: [1, 1, -26] }, all = { eye: [30, 74, 6], look: [1, -4, -50] }
+    const z = still.matches ? mix(Z0, Z1, 0.4) : (roadAt(s.at) + roadAt(s.at - 0.7) + roadAt(s.at + 0.7)) / 3, x = roadX(z), blend = (a, b, t) => a.map((v, i) => mix(v, b[i], t)), wide = still.matches ? 1 : s.wide, high = still.matches ? 0 : s.high
+    const near = { eye: [x * 0.72 + 5, 15, z + 21], look: [x, 1, z - 7] }, first = { eye: [21, 31, 40], look: [2, -2, -26] }, all = { eye: [30, 74, 6], look: [1, -4, -50] }
     to = { ...s, eye: blend(blend(near.eye, first.eye, high), all.eye, wide), look: blend(blend(near.look, first.look, high), all.look, wide), litZ: s.lit <= 0 ? 999 : mix(Z0 + 4, Z1 - 4, s.lit) }
     cam ??= { eye: to.eye, look: to.look, now: to.now, dim: to.dim, litZ: to.litZ }; frame ||= requestAnimationFrame(draw)
   }
-  let last = 0
+  let last = -1e9
   function draw(t) {
     frame = 0; if (!to || !seen) return
     const k = still.matches ? 1 : 1 - Math.exp(-Math.min(50, t - last || 16) / 110); last = t; let off = 0
@@ -87,7 +87,7 @@ export function createLand(canvas, kept) {
     cam.litZ = to.litZ > 900 ? 999 : cam.litZ > 900 ? Z0 + 4 : mix(cam.litZ, to.litZ, k); if (to.litZ < 900) off += Math.abs(cam.litZ - to.litZ)
     const dpr = Math.min(devicePixelRatio || 1, 1.75), w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr); if (!w || !h) return
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
-    const aspect = w / h, m = matrix(cam.eye, cam.look, aspect, aspect > 1 ? [0.3, 0] : [0, 0.34]), head = place(cam.now); view = { m, head }
+    const aspect = w / h, m = matrix(cam.eye, cam.look, aspect, aspect > 1 ? [0.3, 0] : [0, -0.4]), head = place(cam.now); view = { m, head }
     gl.viewport(0, 0, w, h); gl.clearColor(...NIGHT, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true)
     const use = (p, v) => { gl.useProgram(p.p); gl.uniformMatrix4fv(p.u.m, false, m); gl.uniform1f(p.u.lit, cam.litZ); gl.uniform1f(p.u.now, cam.now); gl.uniform1f(p.u.dim, cam.dim); gl.uniform3fv(p.u.eye, cam.eye); gl.bindVertexArray(v.v) }
     use(A, ground); gl.uniform3fv(A.u.head, head); gl.uniform1f(A.u.warm, to.lit > 0 ? 1 : 0); gl.drawElements(gl.TRIANGLES, ground.n, gl.UNSIGNED_INT, 0)

@@ -5,11 +5,11 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { home } from './store.js'
 
-export const MODEL = 'Xenova/all-MiniLM-L6-v2' // shortcut: English only, use a multilingual model if tasks are often in Arabic
+export const MODEL = 'Xenova/all-MiniLM-L6-v2' // shortcut: English only, use a multilingual model if tasks are often in another language
 const ENGINE = '@huggingface/transformers', VERSION = '4.3.2'
 let loading
 
-/** The engine is about 480 MB, so it is not part of the package. `sikka model` puts it next to the data. */
+/** The engine is about 480 MB, so it is not part of the package. `pacenote model` puts it next to the data. */
 async function engine(download) {
   try { return await import(ENGINE) } catch (e) { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e }
   const dir = path.join(home(), 'engine'), find = () => createRequire(path.join(dir, 'package.json')).resolve(ENGINE)
@@ -20,12 +20,12 @@ async function engine(download) {
   return import(pathToFileURL(find()))
 }
 
-/** Loads the local model. Only `sikka model` may download it, so normal use never opens a connection. */
+/** Loads the local model. Only `pacenote model` may download it, so normal use never opens a connection. */
 export function load(download = false) {
   if (loading && !download) return loading
   return (loading = (async () => {
     const { pipeline, env } = await engine(download)
-    env.cacheDir = process.env.SIKKA_MODELS || path.join(home(), 'models')
+    env.cacheDir = process.env.PACENOTE_MODELS || path.join(home(), 'models')
     env.allowRemoteModels = download
     return pipeline('feature-extraction', MODEL, { dtype: 'q8' })
   })().catch(e => { if (download) throw e; return null }))

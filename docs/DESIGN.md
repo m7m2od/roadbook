@@ -47,14 +47,14 @@ Also read: [Voyager](https://arxiv.org/abs/2305.16291), [Synapse](https://arxiv.
 
 The first version passed its tests. Then it read 327 real Claude Code sessions (1,258 tasks), and only counts were looked at:
 
-- It stored 933 procedures, of which 21 had strong proof. Agents usually run `npm test | tail`, which hides the exit code. Some failed tests looked like passes. Sikka now reads the test summary, and strong proof rose to 136 of 645 stored.
+- It stored 933 procedures, of which 21 had strong proof. Agents usually run `npm test | tail`, which hides the exit code. Some failed tests looked like passes. Pacenote now reads the test summary, and strong proof rose to 136 of 645 stored.
 - The meaning model scored "fix the failing auth test" against "fix the failing payment test" at 0.57, but a true match at 0.41. So meaning alone never hands anything over.
 
 ## The dashboard, compared
 
 Their live dashboard needs an account, and we did not try to get in. These public sources show it: the [launch post](https://www.ycombinator.com/launches/U2j-memorable-graph-procedural-memory-for-ai-agents-stop-re-teaching-your-agents) (a clip of the home and detail screens), the launch film on their [home page](https://www.memorable.sh) (the graph with a lit route), and the docs. We matched what each screen does. The look is our own.
 
-| Seen in theirs | In Sikka |
+| Seen in theirs | In Pacenote |
 |---|---|
 | Total, step count, and the newest 50 | Map, left panel |
 | "Describe the task" box with a recall button | Map, "Ask memory", with Recall and Plan |
@@ -66,11 +66,12 @@ Their live dashboard needs an account, and we did not try to get in. These publi
 | Steps with repeats and exit status | Procedure page, with a replay and the reason each step was cut |
 | Savings per run, including runs without a gain | Savings page, as a running total that can go down |
 | Connect page | Connect page. No account is needed. |
-| Full prompt text | Not kept. Sikka stores the first line only, for privacy. |
-| A model as judge of what to admit | Not used. Sikka asks for proof instead. |
-| Account, team, billing | Not built. Sikka is local. |
+| Full prompt text | Not kept. Pacenote stores the first line only, for privacy. |
+| A model as judge of what to admit | Not used. Pacenote asks for proof instead. |
+| Team | Files in the repository, reviewed like code. No account. |
+| Account, billing | Not built. Pacenote is local. |
 
-Not seen in theirs: find anything (Cmd or Ctrl + K), new runs that appear on their own, pin and pause, two ways side by side, export as a skill file, tasks that are repeated but never proved, and a control for how many matches are held back.
+Not seen in theirs: find anything (Cmd or Ctrl + K), new runs that appear on their own, pin and pause, two ways side by side, export as a skill file, lessons for CLAUDE.md, a warning when files changed since, tasks that are repeated but never proved, and a control for how many matches are held back.
 
 The look is a night map. The ground is drawn from the data: it is higher where more work was proved. Amber is used only where memory is at work.
 
@@ -82,7 +83,7 @@ See [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Similar projects
 
-| Project | What it keeps | Compared with Sikka |
+| Project | What it keeps | Compared with Pacenote |
 |---|---|---|
 | [Memorable](https://www.memorable.sh) | Procedures | The original. Also has checked browser replay, team accounts and hosted connectors. Extraction runs on its server. |
 | [Trodden](https://github.com/aayank13/trodden) | Procedures | Closest in method. Command line only, as far as we saw. |
@@ -96,14 +97,14 @@ Other writing: [OpenHome on Memorable](https://openhome.com/blog/memorable) (a p
 ## Not built
 
 - Checked browser replay. It needs its own browser engine and is a second product.
-- Accounts, teams, billing and hosted connectors. Everything is local.
+- Accounts, billing and hosted connectors. Everything is local.
 - The gbrain and Quartermaster storage options.
-- Automatic capture for Codex, Cursor and OpenCode. They can use `sikka ingest`.
+- Automatic capture for Codex, Cursor and OpenCode. They can use `pacenote ingest`.
 
 ## Known limits
 
 - The Claude Code session format is internal and can change without notice.
 - Work done by subagents counts as one call.
-- The meaning model knows English only. Word matching works in any language, including Arabic.
+- The meaning model knows English only. Word matching works in any language.
 - Files changed by a script, not by an edit tool, are often missed.
 - The comparison counts only runs that passed, and a few runs prove little.

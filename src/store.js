@@ -7,7 +7,7 @@ import { inside, lower, readPolicy } from './policy.js'
 import { scrub } from './scrub.js'
 import { taskKey } from './recall.js'
 
-export const home = () => process.env.SIKKA_HOME || path.join(os.homedir(), '.sikka')
+export const home = () => process.env.PACENOTE_HOME || path.join(os.homedir(), '.pacenote')
 export const MIN_USES = 3
 const VERSION = 2, DAY = 864e5
 
@@ -46,14 +46,14 @@ export class Store {
   constructor(dir = home(), policy = readPolicy()) {
     this.dir = dir; this.policy = policy
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const file = path.join(dir, 'sikka.db')
+    const file = path.join(dir, 'pacenote.db')
     this.db = new DatabaseSync(file, { timeout: 3000 })
     try {
       const { user_version: v } = this.db.prepare('PRAGMA user_version').get()
-      if (v > VERSION) throw new Error(`This memory was written by a newer Sikka. Update Sikka to open it.`)
+      if (v > VERSION) throw new Error(`This memory was written by a newer Pacenote. Update Pacenote to open it.`)
       this.db.exec('PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;' + SCHEMA + '')
       if (v < VERSION) this.upgrade(file, v)
-    } catch (e) { this.db.close(); if (/not a database|malformed/.test(e.message)) e.message = `The memory file is damaged: ${file}. Bring back a copy with "sikka restore <file>", or start again with "sikka wipe --yes".`; throw e }
+    } catch (e) { this.db.close(); if (/not a database|malformed/.test(e.message)) e.message = `The memory file is damaged: ${file}. Bring back a copy with "pacenote restore <file>", or start again with "pacenote wipe --yes".`; throw e }
     this.expire()
     fs.chmodSync(file, 0o600)
   }
@@ -96,7 +96,7 @@ export class Store {
 
   /** trace: {session_id, task_description, harness?, cwd?, tool_calls, started?, ended?, tokens?, cost?, model?, run_id?} */
   record(trace, vector = null) {
-    if (this.consent !== 'on') return { refused: 'Learning is off. Run "sikka enable" to turn it on.', stored: false }
+    if (this.consent !== 'on') return { refused: 'Learning is off. Run "pacenote enable" to turn it on.', stored: false }
     if (this.excluded(trace.cwd)) return { refused: 'This folder is excluded from memory.', stored: false }
     const { root, project } = projectOf(trace.cwd)
     const task = firstLine(trace.task_description), key = taskKey(task)
@@ -186,12 +186,12 @@ const slug = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-
 /** Puts a copy back. The current file is kept beside it, so nothing is lost by a mistake. */
 export function restore(file, dir = home()) {
   const from = new DatabaseSync(file, { readOnly: true })
-  try { if (from.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('damaged'); from.prepare('SELECT count(*) FROM procedures').get() } catch { throw new Error(`${file} is not a usable Sikka copy.`) } finally { from.close() }
-  const now = path.join(dir, 'sikka.db'), kept = `${now}.before-restore`
+  try { if (from.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('damaged'); from.prepare('SELECT count(*) FROM procedures').get() } catch { throw new Error(`${file} is not a usable Pacenote copy.`) } finally { from.close() }
+  const now = path.join(dir, 'pacenote.db'), kept = `${now}.before-restore`
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   fs.copyFileSync(file, now + '.new'); fs.chmodSync(now + '.new', 0o600)
   for (const end of ['', '-wal', '-shm']) { fs.rmSync(kept + end, { force: true }); if (fs.existsSync(now + end)) fs.renameSync(now + end, kept + end) }
   fs.renameSync(now + '.new', now)
   return kept
 }
-export function wipe(dir = home()) { for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (/^(sikka\.db|hook-errors\.log)/.test(f)) fs.rmSync(path.join(dir, f)) }
+export function wipe(dir = home()) { for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (/^(pacenote\.db|hook-errors\.log)/.test(f)) fs.rmSync(path.join(dir, f)) }

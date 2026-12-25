@@ -1,7 +1,7 @@
 import { createLand } from './land.js'
 import { createMap } from './map.js'
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], clamp = v => Math.min(1, Math.max(0, v))
-const get = $('#get'); if (get.textContent.includes('/sikka.tgz') && !/https?:/.test(get.textContent)) get.textContent = `npm install -g ${new URL('sikka.tgz', location.href).href}`
+const get = $('#get'); if (get.textContent.includes('/pacenote.tgz') && !/https?:/.test(get.textContent)) get.textContent = `npm install -g ${new URL('pacenote.tgz', location.href).href}`
 
 // The journey: scrolling moves through the calls of one run, then the dead ends go dark and the road lights up.
 const journey = $('.journey'), items = $$('.calls li'), N = items.length
@@ -10,7 +10,9 @@ document.body.classList.toggle('flat', !land)
 const part = (p, a, b) => clamp((p - a) / (b - a))
 function travel() {
   const r = journey.getBoundingClientRect(), p = clamp(-r.top / (r.height - innerHeight)), run = part(p, 0.1, 0.68), now = run * N, keep = part(p, 0.7, 0.86), call = Math.min(N - 1, Math.floor(now))
-  land?.set({ now: p < 0.1 ? 0 : now, lit: keep, dim: 1 - part(p, 0.69, 0.78) * 0.93, high: 1 - part(p, 0.02, 0.17), wide: part(p, 0.68, 0.83) })
+  // It opens on the known road. The first scroll makes it go out: the agent forgets.
+  const known = p < 0.095
+  land?.set({ now: known ? N * (1 - part(p, 0.015, 0.09)) : now, at: now, lit: known ? 1 : keep, dim: known ? 0 : 1 - part(p, 0.69, 0.78) * 0.93, high: 1 - part(p, 0.02, 0.17), wide: part(p, 0.68, 0.83) })
   journey.dataset.at = p < 0.085 ? 'open' : p < 0.7 ? 'run' : p < 0.86 ? 'keep' : 'after'
   items.forEach((li, i) => { li.classList.toggle('past', i < call || p >= 0.7); li.classList.toggle('now', i === call && p < 0.7) })
 }

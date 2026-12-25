@@ -75,7 +75,7 @@ async function api(store, sample, req, body) {
   if (at === 'POST /api/trust') { told(!sample, 'Sample data cannot be changed here.'); const r = store.roots().find(r => r.project === need('project')); told(r, 'This project is not known.'); try { trust(store, r.project, body.trust === true) } catch (e) { told(false, e.message) } sync(store, r.root, r.project); store.note(body.trust === true ? 'Team memory trusted' : 'Team memory no longer trusted', r.project); return { ok: true } }
   if (at === 'POST /api/mark') { if (!['pinned', 'paused', ''].includes(body.mark)) throw Object.assign(new Error('Unknown choice.'), { status: 400 }); store.mark(need('id'), body.mark); store.note(body.mark === 'pinned' ? 'Pinned' : body.mark === 'paused' ? 'Paused' : 'Pin or pause removed'); return { mark: body.mark } }
   if (at === 'POST /api/holdout') { if (!(body.share >= 0 && body.share <= 0.5)) throw Object.assign(new Error('Choose a share from 0 to 0.5.'), { status: 400 }); store.set('holdout', body.share); store.note('Share held back', `${Math.round(body.share * 100)}%`); return { holdout: body.share } }
-  if (at === 'POST /api/remove') { if (store.procedures().find(p => p.id === need('id'))?.source === 'team') throw Object.assign(new Error('Your team shares this one. Delete its file in .sikka/shared, or pause it here.'), { status: 400 }); const removed = store.remove(need('id')); if (removed) store.note('Procedure removed'); return { removed } }
+  if (at === 'POST /api/remove') { if (store.procedures().find(p => p.id === need('id'))?.source === 'team') throw Object.assign(new Error('Your team shares this one. Delete its file in .pacenote/shared, or pause it here.'), { status: 400 }); const removed = store.remove(need('id')); if (removed) store.note('Procedure removed'); return { removed } }
   // The two endpoints other tools can call. "extract" stores nothing, "ingest" stores the run if learning is on.
   if (at === 'POST /v1/extract' || at === 'POST /v1/ingest') {
     need('session_id'); need('task_description')
@@ -102,14 +102,14 @@ export function serve(store, { port = 4747, sample = false } = {}) {
       const own = [`127.0.0.1:${server.address().port}`, `localhost:${server.address().port}`]
       if (!own.includes(req.headers.host)) return json(403, { error: 'Wrong host.' })
       if (req.headers.origin && !own.some(h => req.headers.origin === 'http://' + h)) return json(403, { error: 'Wrong origin.' })
-      const cookie = `sikka-${server.address().port}`, url = new URL(req.url, 'http://x')
+      const cookie = `pacenote-${server.address().port}`, url = new URL(req.url, 'http://x')
       if (key && url.pathname === '/' && url.searchParams.has('key')) {
-        if (!same(url.searchParams.get('key'), key)) return send(403, 'text/plain', 'That link is not valid. Run "sikka dash" and open the link it prints.')
+        if (!same(url.searchParams.get('key'), key)) return send(403, 'text/plain', 'That link is not valid. Run "pacenote dash" and open the link it prints.')
         res.writeHead(303, { location: '/', 'set-cookie': `${cookie}=${key}; HttpOnly; SameSite=Strict; Path=/`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); return res.end()
       }
       if (/^\/(api|v1)\//.test(req.url)) {
         const given = req.headers.authorization?.replace(/^Bearer /, '') || req.headers.cookie?.split(/; */).find(c => c.startsWith(cookie + '='))?.slice(cookie.length + 1)
-        if (key && !same(given, key)) return json(401, { error: 'This dashboard is locked. Run “sikka dash” and open the link it prints.' })
+        if (key && !same(given, key)) return json(401, { error: 'This dashboard is locked. Run “pacenote dash” and open the link it prints.' })
         let body = {}
         if (req.method === 'POST') {
           if (!/^application\/json/.test(req.headers['content-type'] || '')) return json(415, { error: 'Send JSON.' })

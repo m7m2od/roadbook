@@ -135,3 +135,4 @@ footer{display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between;m
   .copy pre{padding-right:20px;padding-bottom:62px}.copy button{top:auto;bottom:9px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+@media(min-width:961px) and (max-height:760px){.calls{top:84px}.calls h2{font-size:26px}.calls ol{margin-top:14px;font-size:14px}.calls li{height:25px}.calls li.now.cut{height:62px}.after pre{font-size:11px}}

@@ -16,7 +16,7 @@ import { FOLDER, share, sync, teamState, trust } from '../src/team.js'
 import { home, projectOf, restore, Store, wipe } from '../src/store.js'
 import { readTranscript } from '../src/transcript.js'
 
-const HELP = `sikka - remembers how your coding agent finished a task
+const HELP = `pacenote - remembers how your coding agent finished a task
 
 Set up
   start                 turn learning on and add the Claude Code hooks
@@ -39,7 +39,7 @@ Memory
   prune <id> | --stale | --retired [--dry-run]
 
 Team (through git, no server)
-  share <id>            write one procedure into .sikka/shared, so that you can commit it
+  share <id>            write one procedure into .pacenote/shared, so that you can commit it
   trust [--remove]      use the shared procedures of this repository
 
 Your data
@@ -88,7 +88,7 @@ async function hook() {
 
 const commands = {
   hook,
-  start() { say(`Hooks added to ${hooks(true)}`); setConsent('on'); say('Learning is on. New Claude Code sessions are remembered.\nNext: "sikka backfill" learns from old sessions, "sikka dash" opens the map, and "sikka model" adds matching by meaning.') },
+  start() { say(`Hooks added to ${hooks(true)}`); setConsent('on'); say('Learning is on. New Claude Code sessions are remembered.\nNext: "pacenote backfill" learns from old sessions, "pacenote dash" opens the map, and "pacenote model" adds matching by meaning.') },
   enable() { setConsent('on'); say('Learning is on. Finished tasks are stored on this machine only.') },
   disable() { setConsent('read-only'); say('Learning is off. Recall still works.') },
   forget() { setConsent('off'); say('Learning and recall are off. Stored data was not deleted.') },
@@ -103,7 +103,7 @@ const commands = {
   },
   async backfill() {
     const s = store()
-    if (s.consent !== 'on') return fail('Learning is off. Run "sikka enable" first.')
+    if (s.consent !== 'on') return fail('Learning is off. Run "pacenote enable" first.')
     const base = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'), here = projectOf(process.cwd()).project
     let runs = 0, stored = 0
     for (const file of fs.globSync('*/*.jsonl', { cwd: base })) for (const t of readTranscript(path.join(base, file))) {
@@ -130,25 +130,25 @@ const commands = {
   },
   note() { if (!args[0]) return fail('Give the id of a procedure and a text.'); const s = store(); if (s.procedures().find(p => p.id === args[0])?.source === 'team') return fail('Your team shares this one. Change the note in its file.'); s.setNote(args[0], args.slice(1).join(' ')) ? (s.note(args[1] ? 'Note written' : 'Note removed'), say(args[1] ? 'The agent gets this note with the procedure.' : 'The note is removed.')) : fail('No procedure has that id.') },
   lessons() { const { items } = lessons(store().runs().filter(r => opt.all || r.project === project)); say(items.map(i => '- ' + i.line).join('\n') || 'No dead end has come back yet.') },
-  share() { const s = store(), p = s.procedures().find(p => p.id === args[0]); if (!p) return fail('No procedure has that id.'); const f = share(p); s.note('Procedure shared'); say(`Written to ${path.join(p.root, f)}\nRead it, then commit it. Your team gets it after "sikka trust" in this repository.`) },
+  share() { const s = store(), p = s.procedures().find(p => p.id === args[0]); if (!p) return fail('No procedure has that id.'); const f = share(p); s.note('Procedure shared'); say(`Written to ${path.join(p.root, f)}\nRead it, then commit it. Your team gets it after "pacenote trust" in this repository.`) },
   trust() { const s = store(), { root, project } = projectOf(process.cwd()); trust(s, project, !opt.remove); sync(s, root, project); s.note(opt.remove ? 'Team memory no longer trusted' : 'Team memory trusted', project); say(opt.remove ? 'Shared procedures of this repository are no longer used.' : `Shared procedures of this repository are used now: ${s.procedures(project).filter(p => p.source === 'team').length}. This includes files that arrive later, so review ${FOLDER} like code.`) },
   backup() { if (!args[0]) return fail('Give a file name.'); store().backup(path.resolve(args[0])); store().note('Copy written'); say(`Copy written to ${args[0]}. It holds everything in the memory, so keep it private.`) },
   restore() { if (!args[0]) return fail('Give a file name.'); const kept = restore(path.resolve(args[0])); store().note('Copy put back'); say(`Done. The earlier memory is in ${kept}`) },
   retention() { const n = Number(args[0]); if (!args[0] || !Number.isInteger(n) || n < 0) return fail('Give a whole number of days, or 0 to keep everything.'); const s = store(); s.set('retention', n); s.note('Days to keep', n || 'no limit'); say(`${s.retention ? `Anything older than ${s.retention} days is removed.` : 'Nothing is removed by age.'} Removed now: ${s.expire()}`) },
-  exclude() { const s = store(), now = s.exclude; if (!args[0]) return say([...now, ...s.policy.exclude.map(f => `${f}   (administrator)`)].join('\n') || 'No folder is excluded.'); const f = path.resolve(args[0]), next = now.filter(x => x !== f); if (!opt.remove) next.push(f); s.set('exclude', JSON.stringify(next)); s.note(opt.remove ? 'Folder allowed again' : 'Folder excluded'); say(`${opt.remove ? 'Allowed again' : 'Excluded'}: ${f}${opt.remove ? '' : '\nWhat was stored before stays. Remove it with "sikka prune <id>".'}`) },
+  exclude() { const s = store(), now = s.exclude; if (!args[0]) return say([...now, ...s.policy.exclude.map(f => `${f}   (administrator)`)].join('\n') || 'No folder is excluded.'); const f = path.resolve(args[0]), next = now.filter(x => x !== f); if (!opt.remove) next.push(f); s.set('exclude', JSON.stringify(next)); s.note(opt.remove ? 'Folder allowed again' : 'Folder excluded'); say(`${opt.remove ? 'Allowed again' : 'Excluded'}: ${f}${opt.remove ? '' : '\nWhat was stored before stays. Remove it with "pacenote prune <id>".'}`) },
   audit() { const rows = store().audit(1000); say(rows.map(r => `${new Date(r.at).toISOString()}  ${r.action}${r.detail ? ': ' + r.detail : ''}`).join('\n') || 'No changes yet.') },
-  wipe() { if (!opt.yes) return fail('This deletes the whole memory and cannot be undone. Run "sikka wipe --yes" to do it.'); wipe(); say('The memory is deleted. Copies made with "sikka backup" are not touched.') },
+  wipe() { if (!opt.yes) return fail('This deletes the whole memory and cannot be undone. Run "pacenote wipe --yes" to do it.'); wipe(); say('The memory is deleted. Copies made with "pacenote backup" are not touched.') },
   async key() { const { accessKey } = await import('../src/server.js'); say(accessKey(store())) },
   dash: () => openDash(store()),
   async demo() {
     const { loadSample } = await import('../src/sample.js')
-    process.env.SIKKA_MODELS ||= path.join(home(), 'models')
-    const s = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'sikka-demo-')))
+    process.env.PACENOTE_MODELS ||= path.join(home(), 'models')
+    const s = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'pacenote-demo-')))
     loadSample(s, true)
     for (const p of s.procedures()) { const v = await embed(p.title); if (v) s.setVector(p.id, v) }
     await openDash(s, true)
   },
-  async status() { const s = store(), here = projectOf(process.cwd()), team = teamState(s, here.root, here.project), ps = s.procedures(); say(`Memory:      ${{ on: 'learning and recalling', 'read-only': 'recall only', off: 'off' }[s.consent]}\nHooks:       ${hooksInstalled() ? 'installed' : 'not installed (sikka hooks)'}\nMeaning:     ${await embed('test') ? 'ready' : 'no model (sikka model)'}\nProcedures:  ${ps.length} in ${new Set(ps.map(p => p.project)).size} projects\nKept for:    ${s.retention ? s.retention + ' days' : 'no limit'}${s.policy.managed ? `\nRules:       set by your administrator in ${POLICY_FILE}` : ''}${s.policy.problem ? '\n' + s.policy.problem : ''}${team.files ? `\nTeam:        ${team.files} shared here, ${team.trusted ? 'trusted' : 'not used. Read them, then run "sikka trust"'}` : ''}\nStored in:   ${s.dir}`); const log = path.join(home(), 'hook-errors.log'); if (fs.existsSync(log)) say(`Hook errors: see ${log}`) },
+  async status() { const s = store(), here = projectOf(process.cwd()), team = teamState(s, here.root, here.project), ps = s.procedures(); say(`Memory:      ${{ on: 'learning and recalling', 'read-only': 'recall only', off: 'off' }[s.consent]}\nHooks:       ${hooksInstalled() ? 'installed' : 'not installed (pacenote hooks)'}\nMeaning:     ${await embed('test') ? 'ready' : 'no model (pacenote model)'}\nProcedures:  ${ps.length} in ${new Set(ps.map(p => p.project)).size} projects\nKept for:    ${s.retention ? s.retention + ' days' : 'no limit'}${s.policy.managed ? `\nRules:       set by your administrator in ${POLICY_FILE}` : ''}${s.policy.problem ? '\n' + s.policy.problem : ''}${team.files ? `\nTeam:        ${team.files} shared here, ${team.trusted ? 'trusted' : 'not used. Read them, then run "pacenote trust"'}` : ''}\nStored in:   ${s.dir}`); const log = path.join(home(), 'hook-errors.log'); if (fs.existsSync(log)) say(`Hook errors: see ${log}`) },
   async mcp() { const { serveMcp } = await import('../src/mcp.js'); await serveMcp(store()) },
 }
 let opened

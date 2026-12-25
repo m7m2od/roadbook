@@ -7,9 +7,9 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const N = Number(process.argv[2] || 25), model = process.argv[3] || 'claude-haiku-5-5', AT_ONCE = 5
-const BIN = fileURLToPath(new URL('../bin/sikka.js', import.meta.url)), out = path.join(import.meta.dirname, 'results')
+const BIN = fileURLToPath(new URL('../bin/pacenote.js', import.meta.url)), out = path.join(import.meta.dirname, 'results')
 const TASK = 'Three order tests fail: the invoice total, the shipping quote and the loyalty points are wrong. Fix the source code, not the tests, and make the test suite pass.'
-const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sikka-bench-'))), main = path.join(work, 'main')
+const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pacenote-bench-'))), main = path.join(work, 'main')
 
 // A small shop with three bugs, among other files that look just as likely.
 const files = {
@@ -39,10 +39,10 @@ const git = (...a) => execFileSync('git', a, { cwd: main, stdio: 'pipe' })
 for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(main, f)), { recursive: true }); fs.writeFileSync(path.join(main, f), text) }
 git('init', '-q', '-b', 'main'); git('add', '-A'); git('-c', 'user.name=bench', '-c', 'user.email=bench@localhost', 'commit', '-qm', 'Orders')
 
-const home = path.join(work, 'memory'), env = { ...process.env, SIKKA_HOME: home, SIKKA_MODELS: '/nonexistent' }
+const home = path.join(work, 'memory'), env = { ...process.env, PACENOTE_HOME: home, PACENOTE_MODELS: '/nonexistent' }
 const cli = (...a) => spawnSync(process.execPath, [BIN, ...a], { env, encoding: 'utf8' })
 let count = 0
-/** Every run gets a fresh worktree. Sikka treats worktrees of one repository as one project. */
+/** Every run gets a fresh worktree. Pacenote treats worktrees of one repository as one project. */
 function run(memory, learn = false) {
   const dir = path.join(work, `run-${++count}`); git('worktree', 'add', '-q', '--detach', dir)
   const hook = [{ hooks: [{ type: 'command', command: process.execPath, args: [BIN, 'hook'], timeout: 10 }] }]
@@ -70,7 +70,7 @@ cli('disable') // recall only: every run gets the same record, and none is held 
 const text = cli('show', learned.id).stdout.trim(); console.log('Learned from one run:', seed, '\n' + text)
 // Check that the hook really hands the record over before paying for the runs.
 const probe = spawnSync(process.execPath, [BIN, 'hook'], { env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'probe', prompt: TASK, cwd: main }) }).stdout
-if (!probe.includes('sikka-')) { console.error('The record was not handed over.'); process.exit(1) }
+if (!probe.includes('pacenote-')) { console.error('The record was not handed over.'); process.exit(1) }
 
 const queue = Array.from({ length: N * 2 }, (_, i) => i % 2 === 1), arms = { without: [], with: [] } // the arms take turns
 await Promise.all(Array.from({ length: AT_ONCE }, async () => { while (queue.length) { const m = queue.shift(), r = await run(m); arms[m ? 'with' : 'without'].push(r) } }))

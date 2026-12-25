@@ -8,12 +8,12 @@ import { scrub } from './scrub.js'
 import { home } from './store.js'
 
 const MOST = 500, SIZE = 64e3, ID = /^[\p{L}\p{N}-]{1,80}$/u
-export const FOLDER = path.join('.sikka', 'shared')
+export const FOLDER = path.join('.pacenote', 'shared')
 
 /** The shared folder, or '' if it is missing or is a link to somewhere else. */
 function folder(root) {
-  if (!root || path.join(root, '.sikka') === path.resolve(home())) return ''
-  for (const f of ['.sikka', FOLDER]) { const s = fs.lstatSync(path.join(root, f), { throwIfNoEntry: false }); if (!s?.isDirectory()) return '' }
+  if (!root || path.join(root, '.pacenote') === path.resolve(home())) return ''
+  for (const f of ['.pacenote', FOLDER]) { const s = fs.lstatSync(path.join(root, f), { throwIfNoEntry: false }); if (!s?.isDirectory()) return '' }
   return path.join(root, FOLDER)
 }
 function list(root) {
@@ -44,10 +44,10 @@ export function share(p) {
   if (p.source === 'team') throw new Error('It is shared already.')
   if (!p.proven || p.retired) throw new Error('Only a way that is proved, and still works, can be shared.')
   if (!p.root || !fs.existsSync(p.root)) throw new Error('The project folder is not on this computer.')
-  if (path.join(p.root, '.sikka') === path.resolve(home())) throw new Error('This project is your home folder, where the private memory is. It cannot be shared from here.')
-  for (const f of ['.sikka', FOLDER]) { const at = path.join(p.root, f); fs.mkdirSync(at, { recursive: true }); if (!fs.lstatSync(at).isDirectory()) throw new Error(`${f} is a link. Sikka does not write through it.`) }
+  if (path.join(p.root, '.pacenote') === path.resolve(home())) throw new Error('This project is your home folder, where the private memory is. It cannot be shared from here.')
+  for (const f of ['.pacenote', FOLDER]) { const at = path.join(p.root, f); fs.mkdirSync(at, { recursive: true }); if (!fs.lstatSync(at).isDirectory()) throw new Error(`${f} is a link. Pacenote does not write through it.`) }
   const file = path.join(p.root, FOLDER, p.id + '.json')
-  if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('The file is a link. Sikka does not write through it.')
+  if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('The file is a link. Pacenote does not write through it.')
   fs.writeFileSync(file, JSON.stringify(toFile(p), null, 2) + '\n')
   return path.join(FOLDER, p.id + '.json')
 }

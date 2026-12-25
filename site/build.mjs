@@ -16,15 +16,15 @@ import { toFile } from '../src/team.js'
 
 const root = fileURLToPath(new URL('..', import.meta.url)), out = path.join(root, 'dist'), read = f => JSON.parse(fs.readFileSync(path.join(root, 'bench/results', f), 'utf8'))
 const site = (process.env.SITE_URL || '').replace(/\/$/, ''), esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
-process.env.SIKKA_MODELS ||= path.join(home(), 'models')
-if (!await embed('test')) throw new Error('The model is missing. Run "sikka model" first, so that the demo shows what users will get.')
+process.env.PACENOTE_MODELS ||= path.join(home(), 'models')
+if (!await embed('test')) throw new Error('The model is missing. Run "pacenote model" first, so that the demo shows what users will get.')
 
 fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(path.join(out, 'fonts'), { recursive: true })
 for (const f of ['site.css', 'site.js', 'land.js', 'savings.jpg', 'share.jpg']) fs.copyFileSync(path.join(root, 'site', f), path.join(out, f))
 fs.copyFileSync(path.join(root, 'web/map.js'), path.join(out, 'map.js')); fs.cpSync(path.join(root, 'web/fonts'), path.join(out, 'fonts'), { recursive: true })
-const [{ filename }] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', out], { cwd: root, encoding: 'utf8' })); fs.renameSync(path.join(out, filename), path.join(out, 'sikka.tgz'))
+const [{ filename }] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', out], { cwd: root, encoding: 'utf8' })); fs.renameSync(path.join(out, filename), path.join(out, 'pacenote.tgz'))
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sikka-site-')), store = new Store(tmp); loadSample(store, true)
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pacenote-site-')), store = new Store(tmp); loadSample(store, true)
 for (const p of store.procedures()) store.setVector(p.id, await embed(p.title))
 const procs = store.procedures(), shop = procs.find(p => p.title.startsWith('Add the refund model')), examples = []
 for (const task of ['The auth session test is failing again', 'Show the discount in the basket total', 'Fix the failing payment test']) {
@@ -46,9 +46,9 @@ const { items } = lessons(store.runs()), picked = ['fails', 'search'].flatMap(k 
 
 const r = read('retrieval.json'), row = (t, a, b, d) => `<tr><td>${t}</td><td class="n">${a}</td><td class="n">${b}</td><td>${d}</td></tr>`
 const agents = [['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5']].flatMap(([id, name]) => ['first/', ''].map((dir, i) => { const { turns: t } = read(`${dir}agent-${id}.json`), pc = Math.abs(Math.round(t.change * 100)); return row(`Turns to fix three bugs, ${name}, round ${i + 1}`, t.without.toFixed(1), t.with.toFixed(1), `${pc}% ${t.change < 0 ? 'fewer' : 'more'}${t.p < 0.01 ? '' : ', could be chance'}`) }))
-const results = [row('Finding the right earlier run, 1 is perfect', r.map['Baseline: task, state and action text'].toFixed(3), r.map.Sikka.toFixed(3), `Better on ${r.better} of ${r.queries}, worse on ${r.worse}`), ...agents].join('\n')
+const results = [row('Finding the right earlier run, 1 is perfect', r.map['Baseline: task, state and action text'].toFixed(3), r.map.Pacenote.toFixed(3), `Better on ${r.better} of ${r.queries}, worse on ${r.worse}`), ...agents].join('\n')
 
-const fill = { og: site ? `<meta property="og:url" content="${esc(site)}/"><meta property="og:image" content="${esc(site)}/share.jpg"><meta name="twitter:card" content="summary_large_image"><link rel="canonical" href="${esc(site)}/">` : '', trail, warn, lessons: esc(['# CLAUDE.md', '', ...picked.map(i => '- ' + i.line)].join('\n')), file: esc(`$ sikka share ${given.id}\n\n${path.posix.join('.sikka', 'shared', given.id)}.json\n${JSON.stringify(file, null, 2)}`), note: esc(render(first)), tokens: tokens(render(first)), results, package: `${esc(site)}/sikka.tgz` }
+const fill = { og: site ? `<meta property="og:url" content="${esc(site)}/"><meta property="og:image" content="${esc(site)}/share.jpg"><meta name="twitter:card" content="summary_large_image"><link rel="canonical" href="${esc(site)}/">` : '', trail, warn, lessons: esc(['# CLAUDE.md', '', ...picked.map(i => '- ' + i.line)].join('\n')), file: esc(`$ pacenote share ${given.id}\n\n${path.posix.join('.pacenote', 'shared', given.id)}.json\n${JSON.stringify(file, null, 2).replace(/\{\n\s+("class".*)\n\s+("target".*)\n\s+\}/g, '{ $1 $2 }').replace(/\[\n\s+("[^"]*")\n\s+\]/g, '[$1]')}`), note: esc(render(first)), tokens: tokens(render(first)), results, package: `${esc(site)}/pacenote.tgz` }
 const html = fs.readFileSync(path.join(root, 'site/index.html'), 'utf8').replace(/<!--(\w+)-->/g, (all, k) => { if (!(k in fill)) throw new Error('Nothing to put in ' + all); return fill[k] })
 fs.writeFileSync(path.join(out, 'index.html'), html)
 store.close(); fs.rmSync(tmp, { recursive: true })

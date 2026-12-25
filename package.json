@@ -1,11 +1,11 @@
 {
-  "name": "sikka",
+  "name": "pacenote",
   "version": "0.2.0",
   "description": "Procedural memory for coding agents, kept on your own machine",
   "type": "module",
   "private": true,
   "bin": {
-    "sikka": "bin/sikka.js"
+    "pacenote": "bin/pacenote.js"
   },
   "engines": {
     "node": ">=24"

@@ -1,4 +1,4 @@
-// Runs the public Proced-Mem benchmark (arXiv 2511.21730, github.com/qpiai/Proced_mem_bench) on Sikka's matcher.
+// Runs the public Proced-Mem benchmark (arXiv 2511.21730, github.com/qpiai/Proced_mem_bench) on Pacenote's matcher.
 // usage: node bench/retrieval.mjs <path to Proced_mem_bench> [judge model]
 // The judge prompt, the 0-10 scale, the limit of 6, k=10 and the MAP formula are those of the benchmark.
 import fs from 'node:fs'
@@ -20,7 +20,7 @@ const queryV = await many(queries.map(q => q.query_text))
 const procs = corpus.map((t, i) => ({ id: t.task_instance_id, title: t.task_description, taskKey: taskKey(t.task_description), kept: [], needs: [], writes: [], verify: '', missing: [], proven: true, vector: taskV[i] }))
 const nearest = (vs, q) => vs.map((v, i) => [corpus[i].task_instance_id, cosine(v, q)]).sort((a, b) => b[1] - a[1]).map(x => x[0])
 const systems = {
-  'Sikka': i => [...new Set([...rank(queries[i].query_text, procs, queryV[i]).sort((a, b) => b.fused - a.fused).map(r => r.proc.id), ...nearest(taskV, queryV[i])])].slice(0, K),
+  'Pacenote': i => [...new Set([...rank(queries[i].query_text, procs, queryV[i]).sort((a, b) => b.fused - a.fused).map(r => r.proc.id), ...nearest(taskV, queryV[i])])].slice(0, K),
   'Task text only (same model)': i => nearest(taskV, queryV[i]).slice(0, K),
   'Baseline: task, state and action text': i => nearest(fullV, queryV[i]).slice(0, K),
   'Baseline: actions only': i => nearest(actV, queryV[i]).slice(0, K),
@@ -58,7 +58,7 @@ const work = async () => { for (let j; (j = jobs.shift());) for (let tries = 0; 
 await Promise.all(Array.from({ length: 6 }, work))
 
 const aps = Object.fromEntries(Object.entries(lists).map(([n, ls]) => [n, ls.map((ids, i) => ap(ids, id => cache[queries[i].query_id + '|' + ids.join(',')][id] >= 6))]))
-const ref = aps['Baseline: task, state and action text'], diff = aps.Sikka.map((x, i) => x - ref[i])
+const ref = aps['Baseline: task, state and action text'], diff = aps.Pacenote.map((x, i) => x - ref[i])
 let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
 const boot = Array.from({ length: 5000 }, () => mean(diff.map(() => diff[Math.floor(rnd() * diff.length)]))).sort((a, b) => a - b)
 const result = { date: new Date().toISOString().slice(0, 10), judge, queries: queries.length, corpus: corpus.length, map: Object.fromEntries(Object.entries(aps).map(([n, a]) => [n, mean(a)])), gain: mean(diff), interval: [boot[125], boot[4874]], better: diff.filter(d => d > 1e-9).length, worse: diff.filter(d => d < -1e-9).length, shipped }
