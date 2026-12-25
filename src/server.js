@@ -1,0 +1,88 @@
+import fs from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { embed, MODEL } from './embed.js'
+import { extract } from './extract.js'
+import { commonFiles, render, renderChain, RULES, tokens } from './recall.js'
+import { plan, recall, record, savings } from './service.js'
+import { hooksInstalled } from './setup.js'
+import { firstLine, MIN_USES } from './store.js'
+
+const WEB = fileURLToPath(new URL('../web/', import.meta.url))
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' }
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const plain = p => { const { vector, ...rest } = p; return { ...rest, hasMeaning: !!vector, text: render(p), tokens: tokens(render(p)) } }
+
+function edges(procs) {
+  const out = []
+  for (const project of new Set(procs.map(p => p.project))) {
+    const here = procs.filter(p => p.project === project), common = commonFiles(here)
+    for (const a of here) for (const b of here) if (a.id !== b.id) {
+      const files = b.needs.filter(f => a.makes.includes(f) && !common.has(f))
+      if (files.length) out.push({ from: a.id, to: b.id, files })
+    }
+  }
+  return out
+}
+
+function state(store, sample) {
+  const procs = store.procedures(), runs = store.runs()
+  return { sample, consent: store.consent, holdout: store.holdout, hooks: hooksInstalled(), home: store.dir.replace(process.env.HOME, '~'), rules: { ...RULES, minUses: MIN_USES }, model: MODEL,
+    procedures: procs.map(plain), runs, edges: edges(procs), savings: savings(runs) }
+}
+
+async function api(store, sample, req, body) {
+  const at = req.method + ' ' + req.url
+  const need = k => { if (typeof body[k] !== 'string' || !body[k].trim()) throw Object.assign(new Error(`"${k}" must be text.`), { status: 400 }); return body[k] }
+  if (at === 'GET /api/state') return state(store, sample)
+  if (at === 'POST /api/recall') {
+    const r = await recall(store, need('task'), { project: body.project || null, all: true, meaning: 'always' })
+    return { ...r, use: r.use?.proc.id ?? null, text: r.use ? render(r.use.proc) : '', hits: r.hits.map(({ proc, ...h }) => ({ ...h, id: proc.id, title: proc.title, project: proc.project })) }
+  }
+  if (at === 'POST /api/chain') {
+    const project = need('project'), root = store.procedures(project)[0]?.root
+    const c = await plan(store, firstLine(need('task')), project, root)
+    return { ...c, text: renderChain(c), steps: c.steps.map(s => ({ ...s, proc: undefined, id: s.proc.id, title: s.proc.title, verify: s.proc.verify, writes: s.proc.writes })) }
+  }
+  if (at === 'POST /api/consent') { if (!['on', 'read-only', 'off'].includes(body.consent)) throw Object.assign(new Error('Unknown choice.'), { status: 400 }); store.set('consent', body.consent); return { consent: body.consent } }
+  if (at === 'POST /api/remove') return { removed: store.remove(need('id')) }
+  // The two endpoints other tools can call. "extract" stores nothing, "ingest" stores the run if learning is on.
+  if (at === 'POST /v1/extract' || at === 'POST /v1/ingest') {
+    need('session_id'); need('task_description')
+    if (!Array.isArray(body.tool_calls) || body.tool_calls.length > 2000 || body.tool_calls.some(c => !c || typeof c.name !== 'string')) throw Object.assign(new Error('"tool_calls" must be a list of up to 2000 calls, each with a name.'), { status: 400 })
+    if (at.endsWith('extract')) return { title: firstLine(body.task_description), ...extract(body.tool_calls, body.cwd) }
+    const { session_id, task_description, harness, cwd, tool_calls } = body
+    return record(store, { session_id, task_description, harness, cwd, tool_calls })
+  }
+  if (at === 'POST /v1/embed') return { model: MODEL, embedding: [...(await embed(need('text')) || [])] }
+  throw Object.assign(new Error('Not found.'), { status: 404 })
+}
+
+export function serve(store, { port = 4747, sample = false } = {}) {
+  const server = http.createServer(async (req, res) => {
+    const send = (status, type, data) => { res.writeHead(status, { 'content-type': type, 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); res.end(data) }
+    const json = (status, data) => send(status, 'application/json; charset=utf-8', JSON.stringify(data))
+    try {
+      // Only this machine may talk to the server, and no other website may use the browser to reach it.
+      const own = [`127.0.0.1:${server.address().port}`, `localhost:${server.address().port}`]
+      if (!own.includes(req.headers.host)) return json(403, { error: 'Wrong host.' })
+      if (req.headers.origin && !own.some(h => req.headers.origin === 'http://' + h)) return json(403, { error: 'Wrong origin.' })
+      if (/^\/(api|v1)\//.test(req.url)) {
+        let body = {}
+        if (req.method === 'POST') {
+          if (!/^application\/json/.test(req.headers['content-type'] || '')) return json(415, { error: 'Send JSON.' })
+          const parts = []; let size = 0
+          for await (const c of req) { size += c.length; if (size > 8e6) return json(413, { error: 'The request is larger than 8 MB.' }); parts.push(c) }
+          try { body = JSON.parse(Buffer.concat(parts)) } catch { return json(400, { error: 'That is not valid JSON.' }) }
+          if (!body || typeof body !== 'object') return json(400, { error: 'Send a JSON object.' })
+        }
+        return json(200, await api(store, sample, req, body))
+      }
+      const file = path.join(WEB, path.normalize(new URL(req.url, 'http://x').pathname === '/' ? 'index.html' : decodeURIComponent(new URL(req.url, 'http://x').pathname)))
+      if (!file.startsWith(WEB) || !TYPES[path.extname(file)] || !fs.existsSync(file)) return send(404, 'text/plain', 'Not found')
+      send(200, TYPES[path.extname(file)], fs.readFileSync(file))
+    } catch (e) { json(e.status || 500, { error: e.status ? e.message : 'Something went wrong. See the terminal.' }); if (!e.status) console.error(e) }
+  })
+  return new Promise((done, fail) => server.once('error', fail).listen(port, '127.0.0.1', () => done(server)))
+}

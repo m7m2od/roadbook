@@ -1,0 +1,120 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { extract, hash } from './extract.js'
+import { scrub } from './scrub.js'
+import { taskKey } from './recall.js'
+
+export const home = () => process.env.SIKKA_HOME || path.join(os.homedir(), '.sikka')
+export const MIN_USES = 3
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS runs(
+  id TEXT PRIMARY KEY, session TEXT NOT NULL, harness TEXT, project TEXT NOT NULL, root TEXT, task TEXT NOT NULL, task_key TEXT NOT NULL,
+  started INTEGER, ended INTEGER, calls INTEGER, tokens INTEGER, cost REAL, model TEXT,
+  outcome TEXT NOT NULL, refused TEXT, procedure_id TEXT, steps TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS procedures(
+  id TEXT PRIMARY KEY, project TEXT NOT NULL, root TEXT, task_key TEXT NOT NULL, title TEXT NOT NULL, kept TEXT NOT NULL,
+  needs TEXT, writes TEXT, makes TEXT, verify TEXT, proof TEXT, proof_note TEXT, source_run TEXT, created INTEGER, updated INTEGER, vector BLOB);
+CREATE TABLE IF NOT EXISTS recalls(
+  session TEXT NOT NULL, project TEXT NOT NULL, task_key TEXT NOT NULL, task TEXT, procedure_id TEXT, arm TEXT, reason TEXT, ms REAL, at INTEGER,
+  PRIMARY KEY(session, task_key));
+CREATE INDEX IF NOT EXISTS runs_project ON runs(project, task_key);`
+
+export function projectOf(cwd) {
+  let dir = path.resolve(cwd || '.'), root = dir
+  for (let d = dir; ; d = path.dirname(d)) {
+    const git = path.join(d, '.git')
+    if (fs.existsSync(git)) {
+      root = d
+      // A worktree belongs to its main repository, so memory is shared between them.
+      const m = fs.statSync(git).isFile() && fs.readFileSync(git, 'utf8').match(/gitdir: (.+)\/\.git\/worktrees\//)
+      return { root, project: name(m ? m[1] : d) }
+    }
+    if (d === path.dirname(d)) return { root, project: name(root) }
+  }
+}
+const name = root => `${path.basename(root) || 'root'}-${hash(root, 6)}`
+
+export class Store {
+  constructor(dir = home()) {
+    this.dir = dir
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const file = path.join(dir, 'sikka.db')
+    this.db = new DatabaseSync(file, { timeout: 3000 })
+    this.db.exec('PRAGMA journal_mode=WAL;' + SCHEMA)
+    fs.chmodSync(file, 0o600)
+  }
+  close() { this.db.close() }
+  get(k, fallback) { return this.db.prepare('SELECT v FROM config WHERE k=?').get(k)?.v ?? fallback }
+  set(k, v) { this.db.prepare('INSERT INTO config VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, String(v)) }
+  /** 'on' = learn and recall, 'read-only' = recall only, 'off' = neither. Nothing is learned until someone turns it on. */
+  get consent() { return this.get('consent', 'read-only') }
+  get holdout() { return Number(this.get('holdout', '0.1')) }
+
+  /** trace: {session_id, task_description, harness?, cwd?, tool_calls, started?, ended?, tokens?, cost?, model?, run_id?} */
+  record(trace, vector = null) {
+    if (this.consent !== 'on') return { refused: 'Learning is off. Run "sikka enable" to turn it on.', stored: false }
+    const { root, project } = projectOf(trace.cwd)
+    const task = firstLine(trace.task_description), key = taskKey(task)
+    const x = extract(trace.tool_calls, root)
+    const id = trace.run_id || `${trace.session_id}`, ended = trace.ended || Date.now()
+    if (!key) x.refused ||= 'The task text is empty, so it could never be found again.'
+    const old = this.db.prepare('SELECT procedure_id FROM runs WHERE id=?').get(id)
+    const pid = x.refused ? null : `${slug(task)}-${hash(project + key + x.signature, 6)}`
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      this.db.prepare('INSERT OR REPLACE INTO runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+        id, String(trace.session_id), scrub(trace.harness || 'unknown', 60), project, root, task, key, trace.started ?? null, ended,
+        x.steps.length, trace.tokens ?? null, trace.cost ?? null, trace.model ?? null, x.outcome, x.refused || null, pid, JSON.stringify(x.steps))
+      if (pid) this.db.prepare(`INSERT INTO procedures VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET updated=max(updated,excluded.updated), proof=excluded.proof, proof_note=excluded.proof_note, vector=coalesce(excluded.vector,vector)`).run(
+        pid, project, root, key, task, JSON.stringify(x.kept), JSON.stringify(x.needs), JSON.stringify(x.writes), JSON.stringify(x.makes),
+        x.verify, x.proof, x.proofNote, id, ended, ended, vector ? new Uint8Array(vector.buffer) : null)
+      // A task that is still going is recorded again and again. Remove the half-finished version of itself.
+      if (old?.procedure_id && old.procedure_id !== pid) this.db.prepare(`DELETE FROM procedures WHERE id=? AND source_run=? AND NOT EXISTS(SELECT 1 FROM runs WHERE procedure_id=?) AND NOT EXISTS(SELECT 1 FROM recalls WHERE procedure_id=?)`).run(old.procedure_id, id, old.procedure_id, old.procedure_id)
+      this.db.exec('COMMIT')
+    } catch (e) { this.db.exec('ROLLBACK'); throw e }
+    return { stored: !!pid, procedure: pid, refused: x.refused, run: id, ...x }
+  }
+
+  procedures(project = null) {
+    const rows = this.db.prepare(`SELECT * FROM procedures ${project ? 'WHERE project=?' : ''} ORDER BY updated DESC`).all(...(project ? [project] : []))
+    const uses = new Map(this.db.prepare(`SELECT c.procedure_id id, count(*) recalled, sum(r.outcome='passed') passes, sum(r.outcome='failed') fails
+      FROM recalls c LEFT JOIN runs r ON r.session=c.session AND r.task_key=c.task_key WHERE c.arm='memory' GROUP BY 1`).all().map(u => [u.id, u]))
+    return rows.map(r => {
+      const u = uses.get(r.id) || {}, passes = u.passes || 0, fails = u.fails || 0
+      const p = {
+        id: r.id, project: r.project, root: r.root, taskKey: r.task_key, title: r.title, kept: JSON.parse(r.kept), needs: JSON.parse(r.needs), writes: JSON.parse(r.writes), makes: JSON.parse(r.makes),
+        verify: r.verify, proof: r.proof, proofNote: r.proof_note, sourceRun: r.source_run, created: r.created, updated: r.updated,
+        vector: r.vector ? new Float32Array(r.vector.slice().buffer) : null, recalled: u.recalled || 0, passes, fails, trust: (passes + 1) / (passes + fails + 2),
+        missing: [], retired: passes + fails >= MIN_USES && fails > passes ? `Retired: ${fails} of ${passes + fails} later runs failed.` : '',
+      }
+      if (r.root && fs.existsSync(r.root)) p.missing = p.writes.filter(f => !f.startsWith('~') && !fs.existsSync(path.resolve(r.root, f)))
+      return p
+    })
+  }
+  setVector(id, v) { this.db.prepare('UPDATE procedures SET vector=? WHERE id=?').run(new Uint8Array(v.buffer), id) }
+  remove(id) {
+    this.db.prepare('DELETE FROM recalls WHERE procedure_id=?').run(id)
+    this.db.prepare('UPDATE runs SET procedure_id=NULL WHERE procedure_id=?').run(id)
+    return this.db.prepare('DELETE FROM procedures WHERE id=?').run(id).changes > 0
+  }
+  logRecall(r) {
+    this.db.prepare('INSERT OR IGNORE INTO recalls VALUES(?,?,?,?,?,?,?,?,?)').run(r.session, r.project, taskKey(firstLine(r.task)), firstLine(r.task), r.procedure, r.arm, r.reason, r.ms, r.at ?? Date.now())
+  }
+  recalledIn(session) { return new Set(this.db.prepare('SELECT procedure_id FROM recalls WHERE session=?').all(session).map(r => r.procedure_id)) }
+  runs() {
+    return this.db.prepare(`SELECT r.*, c.arm, c.procedure_id recalled_id, c.reason recall_reason, c.ms FROM runs r LEFT JOIN recalls c ON c.session=r.session AND c.task_key=r.task_key ORDER BY r.ended DESC`)
+      .all().map(r => ({ ...r, steps: JSON.parse(r.steps) }))
+  }
+  learnedIn(session) { return new Set(this.db.prepare('SELECT procedure_id FROM runs WHERE session=? AND procedure_id IS NOT NULL').all(session).map(r => r.procedure_id)) }
+}
+
+export function firstLine(text) {
+  const lines = String(text ?? '').split('\n').map(l => l.trim()).filter(Boolean)
+  return scrub(lines.find(l => l.length > 8 && !/^[#`<\-*]/.test(l)) || lines[0] || '', 1000).slice(0, 200)
+}
+const slug = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 40).replace(/-$/, '') || 'task'
