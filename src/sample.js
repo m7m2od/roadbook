@@ -31,7 +31,32 @@ export const SAMPLE = [
   ['infra', 'Update the backup schedule', [R('cron/backup.yml'), E('cron/backup.yml')], 2, 28000],
   ['infra', 'Raise the log retention to 30 days', [R('deploy/logging.yml'), E('deploy/logging.yml'), B('npm run check 2>&1 | tail -5')], 3, 33000],
 ]
-export function loadSample(store) {
+// More invented work for the demo, so that the map has something to show: [project, folder, tasks as "title | files | check"]
+const MORE = [
+  ['shop', 'src/cart', ['Keep the cart after sign in | store.ts merge.ts | npm test -- cart', 'Show the discount in the cart total | total.ts store.ts | npm test -- cart', 'Stop the cart badge from flickering | badge.tsx store.ts | npm test -- cart', 'Limit the cart to 50 lines | store.ts rules.ts | npm test -- cart']],
+  ['shop', 'src/search', ['Rank exact product names first | rank.ts index.ts | npm test -- search', 'Add Arabic word matching to search | tokens.ts rank.ts | npm test -- search', 'Cache popular searches | cache.ts index.ts | npm test -- search']],
+  ['shop', 'src/invoices', ['Round tax on each invoice line | tax.ts lines.ts | npm test -- invoices', 'Print the invoice in two languages | pdf.ts lines.ts | npm test -- invoices', 'Send invoices from a queue | mail.ts pdf.ts | npm test -- invoices']],
+  ['infra', 'deploy', ['Move the image build to a cache | build.yml cache.yml | npm run check', 'Add a canary step to the release | release.yml build.yml | npm run check', 'Roll back when health checks fail | release.yml health.yml | npm run check', 'Alert when the queue is stuck | alerts.yml health.yml | npm run check']],
+  ['infra', 'terraform', ['Give the worker its own database role | roles.tf db.tf | terraform validate', 'Raise the database connection limit | db.tf limits.tf | terraform validate', 'Encrypt the backup bucket | bucket.tf roles.tf | terraform validate']],
+  ['mobile', 'app/login', ['Support sign in with a passkey | passkey.kt session.kt | ./gradlew test', 'Keep the session after an update | session.kt store.kt | ./gradlew test', 'Show why a sign in failed | errors.kt passkey.kt | ./gradlew test']],
+  ['mobile', 'app/sync', ['Sync orders in the background | worker.kt queue.kt | ./gradlew test', 'Retry a failed upload once | queue.kt retry.kt | ./gradlew test', 'Save battery during sync | worker.kt retry.kt | ./gradlew test', 'Show sync progress | progress.kt queue.kt | ./gradlew test']],
+]
+function loadMore(store, start) {
+  let seed = 5, n = 0; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  for (const [project, dir, tasks] of MORE) for (const t of tasks) {
+    const [task, files, check] = t.split(' | '), paths = files.split(' ').map(f => `${dir}/${f}`)
+    const warm = [...paths.map(R), ...paths.map(E), B(check)], cold = [S(task.split(' ')[1]), R(`${dir}/README.md`), ...paths.map(R), S('export'), ...paths.map(E), B(check, false), E(paths[0]), ...(rnd() > 0.5 ? [S('test'), B('git diff')] : []), B(check)]
+    let first
+    for (let k = 0, times = 1 + Math.floor(rnd() * 5), day = rnd() * 12; k < times; k++, day += 1 + rnd() * 3) {
+      if (day > 19.8) break
+      const extra = k && rnd() > 0.86 ? 12 : 0, calls = k ? [...Array.from({ length: extra }, (_, i) => S(`guess ${i}`)), ...warm] : cold, session_id = `more-${++n}`, started = start + day * 864e5, tokens = Math.round(calls.length * (11000 + rnd() * 5000)), cwd = `/sample/${project}`
+      const r = store.record({ session_id, task_description: task, harness: 'claude-code', cwd, tool_calls: calls, started, ended: started + calls.length * (22 + rnd() * 20) * 1000, tokens, cost: tokens * 0.9e-6, model: 'sample' })
+      first ??= r.procedure
+      if (k) store.logRecall({ session: session_id, project: store.db.prepare('SELECT project FROM runs WHERE id=?').get(r.run).project, task, procedure: first, arm: rnd() < 0.12 ? 'held back' : 'memory', reason: 'Same task, word for word.', ms: 6 + rnd() * 9, at: started })
+    }
+  }
+}
+export function loadSample(store, more = false) {
   store.set('consent', 'on')
   const start = Date.now() - 20 * 864e5, made = []
   SAMPLE.forEach(([project, task, calls, minutes, tokens, arm, from], i) => {
@@ -40,4 +65,5 @@ export function loadSample(store) {
     made.push(r.procedure)
     if (arm) store.logRecall({ session: session_id, project: store.db.prepare('SELECT project FROM runs WHERE id=?').get(r.run).project, task, procedure: made[from], arm, reason: arm === 'memory' ? 'Strong word match.' : 'Match held back for comparison.', ms: 9, at: started })
   })
+  if (more) loadMore(store, start)
 }

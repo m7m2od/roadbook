@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { extract, readCommand, readSummary } from '../src/extract.js'
-import { isVague, preferred, rank, render, splitTask, tokens } from '../src/recall.js'
+import { isVague, preferred, rank, render, splitTask, tokens, toSkill } from '../src/recall.js'
 import { loadSample } from '../src/sample.js'
 import { scrub } from '../src/scrub.js'
 import { onPrompt, plan, recall, savings } from '../src/service.js'
@@ -114,6 +114,15 @@ test('the better of two ways is preferred, both are kept', () => {
   assert.ok(auth.length >= 2)
   assert.equal(preferred(auth).length, 1)
   assert.equal(preferred(auth)[0].passes, Math.max(...auth.map(p => p.passes)))
+})
+test('a person can pin or pause a procedure', async () => {
+  const s = sample(), project = shop(s), same = () => s.procedures(project).filter(p => p.title === 'Fix the failing auth session test')
+  const use = async () => (await recall(s, 'Fix the failing auth session test', { project })).use?.proc.id, first = await use(), other = same().find(p => p.id !== first).id, v = s.version()
+  s.mark(other, 'pinned'); assert.equal(await use(), other); assert.notEqual(s.version(), v)
+  s.mark(other, 'paused'); assert.equal(await use(), first)
+  s.mark(first, 'paused'); for (const p of same()) s.mark(p.id, 'paused')
+  assert.ok(!same().map(p => p.id).includes(await use()))
+  assert.match(toSkill(same()[0]), /^---\nname: fix-the-failing-auth-session-test\n[\s\S]*Done when this passes: `npm test -- auth`/)
 })
 test('a run that grows replaces its own unfinished version', () => {
   const s = new Store(tmp()); s.set('consent', 'on')

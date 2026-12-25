@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS procedures(
 CREATE TABLE IF NOT EXISTS recalls(
   session TEXT NOT NULL, project TEXT NOT NULL, task_key TEXT NOT NULL, task TEXT, procedure_id TEXT, arm TEXT, reason TEXT, ms REAL, at INTEGER,
   PRIMARY KEY(session, task_key));
+CREATE TABLE IF NOT EXISTS marks(procedure_id TEXT PRIMARY KEY, mark TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS runs_project ON runs(project, task_key);`
 
 export function projectOf(cwd) {
@@ -85,6 +86,7 @@ export class Store {
     const uses = new Map(this.db.prepare(`SELECT c.procedure_id id, count(*) recalled, sum(r.outcome='passed') passes, sum(r.outcome='failed') fails
       FROM recalls c LEFT JOIN runs r ON r.session=c.session AND r.task_key=c.task_key WHERE c.arm='memory' GROUP BY 1`).all().map(u => [u.id, u]))
     const seen = new Map(this.db.prepare('SELECT procedure_id id, count(*) n FROM runs WHERE procedure_id IS NOT NULL GROUP BY 1').all().map(r => [r.id, r.n]))
+    const marks = new Map(this.db.prepare('SELECT * FROM marks').all().map(m => [m.procedure_id, m.mark]))
     return rows.map(r => {
       const u = uses.get(r.id) || {}, passes = u.passes || 0, fails = u.fails || 0
       const p = {
@@ -92,14 +94,22 @@ export class Store {
         verify: r.verify, proof: r.proof, proofNote: r.proof_note, sourceRun: r.source_run, created: r.created, updated: r.updated,
         vector: r.vector ? new Float32Array(r.vector.slice().buffer) : null, recalled: u.recalled || 0, passes, fails, trust: (passes + 1) / (passes + fails + 2),
         seen: seen.get(r.id) || 0, proven: r.proof === 'strong' || (seen.get(r.id) || 0) >= 2 || passes > 0,
-        missing: [], retired: passes + fails >= MIN_USES && fails > passes ? `Retired: ${fails} of ${passes + fails} later runs failed.` : '',
+        mark: marks.get(r.id) || '', missing: [], retired: passes + fails >= MIN_USES && fails > passes ? `Retired: ${fails} of ${passes + fails} later runs failed.` : '',
       }
       if (r.root && fs.existsSync(r.root)) p.missing = p.writes.filter(f => !f.startsWith('~') && !fs.existsSync(path.resolve(r.root, f)))
       return p
     })
   }
   setVector(id, v) { this.db.prepare('UPDATE procedures SET vector=? WHERE id=?').run(new Uint8Array(v.buffer), id) }
+  /** 'pinned' is preferred over other ways to do the task, 'paused' is never handed over, '' is neither. */
+  mark(id, mark) {
+    this.db.prepare('DELETE FROM marks WHERE procedure_id=?').run(id)
+    if (mark) this.db.prepare('INSERT INTO marks VALUES(?,?)').run(id, mark)
+  }
+  /** Changes whenever anything the dashboard shows has changed. */
+  version() { return Object.values(this.db.prepare("SELECT (SELECT count(*) || '.' || coalesce(max(ended),0) || '.' || coalesce(sum(calls),0) FROM runs) a, (SELECT count(*) FROM recalls) b, (SELECT count(*) FROM procedures) c, (SELECT group_concat(procedure_id || mark) FROM marks) d, (SELECT group_concat(k || v) FROM config) e").get()).join('|') }
   remove(id) {
+    this.db.prepare('DELETE FROM marks WHERE procedure_id=?').run(id)
     this.db.prepare('DELETE FROM recalls WHERE procedure_id=?').run(id)
     this.db.prepare('UPDATE runs SET procedure_id=NULL WHERE procedure_id=?').run(id)
     return this.db.prepare('DELETE FROM procedures WHERE id=?').run(id).changes > 0

@@ -52,23 +52,27 @@ The first version passed its tests. Then it read 327 real Claude Code sessions (
 
 ## The dashboard, compared
 
-Their live dashboard needs an account, and we did not try to get in. These public sources show it: the [launch post](https://www.ycombinator.com/launches/U2j-memorable-graph-procedural-memory-for-ai-agents-stop-re-teaching-your-agents) (a clip of the home and detail screens), the launch film on their [home page](https://www.memorable.sh) (the graph with a lit route), and the docs. We matched what each screen does. The look is our own: road signs and road maps.
+Their live dashboard needs an account, and we did not try to get in. These public sources show it: the [launch post](https://www.ycombinator.com/launches/U2j-memorable-graph-procedural-memory-for-ai-agents-stop-re-teaching-your-agents) (a clip of the home and detail screens), the launch film on their [home page](https://www.memorable.sh) (the graph with a lit route), and the docs. We matched what each screen does. The look is our own.
 
 | Seen in theirs | In Sikka |
 |---|---|
-| Total, step count, and the newest 50 | Memory page |
-| "Describe the task" box with a recall button | Memory page, plus "Build a plan" |
-| List with status, steps and age | Memory page |
-| Network of tasks and shared items: hover, drag, zoom, open | Memory page, Network |
-| Step lines, "reused in N", a route that lights up | Memory page, Roads |
+| Total, step count, and the newest 50 | Map, left panel |
+| "Describe the task" box with a recall button | Map, "Ask memory", with Recall and Plan |
+| List with status, steps and age | Map, left panel, and the Library |
+| Network of tasks and shared items: hover, drag, zoom, open | The map itself: tasks are places, shared files are roads |
+| A route that lights up | The amber road from "Your task" |
 | Recalled, helped, clean steps, tool calls | Procedure page |
 | Why it was admitted, and how recall can reach it | Procedure page |
-| Steps with repeats and exit status | Procedure page, plus why each step was cut |
-| Savings per run, including runs without a gain | Results page |
+| Steps with repeats and exit status | Procedure page, with a replay and the reason each step was cut |
+| Savings per run, including runs without a gain | Savings page, as a running total that can go down |
 | Connect page | Connect page. No key is needed. |
 | Full prompt text | Not kept. Sikka stores the first line only, for privacy. |
 | A model as judge of what to admit | Not used. Sikka asks for proof instead. |
 | Account, team, billing | Not built. Sikka is local. |
+
+Not seen in theirs: find anything (Cmd or Ctrl + K), new runs that appear on their own, pin and pause, two ways side by side, export as a skill file, tasks that are repeated but never proved, and a control for how many matches are held back.
+
+The look is a night map. The ground is drawn from the data: it is higher where more work was proved. Amber is used only where memory is at work.
 
 Screens that no public source shows may exist, and would be missing here.
 

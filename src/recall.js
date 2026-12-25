@@ -28,7 +28,8 @@ export function commonFiles(procs) {
 /** Of several ways to do one task, the most trusted wins, then the shortest, then the newest. */
 export function preferred(procs) {
   const best = new Map()
-  const better = (a, b) => (b.proven - a.proven) || (b.trust - a.trust) || (a.kept.length - b.kept.length) || (b.updated - a.updated)
+  const pin = p => +(p.mark === 'pinned') - (p.mark === 'paused')
+  const better = (a, b) => pin(b) - pin(a) || (b.proven - a.proven) || (b.trust - a.trust) || (a.kept.length - b.kept.length) || (b.updated - a.updated)
   for (const p of procs) { const k = p.project + '\n' + p.taskKey; if (!best.has(k) || better(p, best.get(k)) < 0) best.set(k, p) }
   return [...best.values()]
 }
@@ -57,6 +58,7 @@ export function rank(task, procs, taskVector = null) {
 function judge(r) {
   const say = (decision, reason) => ({ ...r, decision, reason })
   const p = r.proc
+  if (p.mark === 'paused') return say('skip', 'You paused it.')
   if (p.retired) return say('skip', p.retired)
   if (p.missing.length) return say('skip', `A file it changed no longer exists: ${p.missing[0]}`)
   if (!p.proven) return say('suggest', 'The proof is weak, and it has worked only once. It is handed over automatically after it works a second time.')
@@ -86,11 +88,17 @@ export function render(p) {
     '</sikka-memory>',
   ].filter(Boolean).join('\n')
 }
+/** The same record as a skill file, for people who want to keep it in the repository. */
+export function toSkill(p) {
+  const name = p.id.replace(/[^a-z0-9-]/g, '').replace(/-[0-9a-f]{6}$/, '').replace(/^-+|-+$/g, '') || 'procedure'
+  return ['---', `name: ${name}`, `description: ${JSON.stringify(`How this project did: ${line(p.title, 160)}`)}`, '---', '', `# ${line(p.title, 200)}`, '', 'Taken from a run that worked. Check that it still fits before you use it.', '',
+    ...p.kept.map((s, i) => `${i + 1}. ${{ read: 'Read', write: 'Change', check: 'Check with', execute: 'Run' }[s.class] || 'Use'} \`${line(s.target, 300)}\``), '', `Done when this passes: \`${line(p.verify, 300)}\``, ''].join('\n')
+}
 export const tokens = text => Math.ceil(text.length / 4)
 
 /** Split a task into parts, match each, and add earlier procedures that make a file a later one needs. */
 export function chain(task, procs, vectors = new Map(), exists = () => false) {
-  const parts = splitTask(task), common = commonFiles(procs), usable = procs.filter(p => !p.retired)
+  const parts = splitTask(task), common = commonFiles(procs), usable = procs.filter(p => !p.retired && p.mark !== 'paused')
   const picked = new Map(), gaps = []
   for (const part of parts) {
     const hit = rank(part, usable, vectors.get(part)).find(r => r.decision === 'use')

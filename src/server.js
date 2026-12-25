@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { embed, MODEL } from './embed.js'
 import { extract } from './extract.js'
-import { commonFiles, render, renderChain, RULES, tokens } from './recall.js'
+import { commonFiles, render, renderChain, RULES, tokens, toSkill } from './recall.js'
 import { plan, recall, record, savings } from './service.js'
 import { hooksInstalled } from './setup.js'
 import { firstLine, MIN_USES } from './store.js'
@@ -12,7 +12,7 @@ import { firstLine, MIN_USES } from './store.js'
 const WEB = fileURLToPath(new URL('../web/', import.meta.url))
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' }
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-const plain = p => { const { vector, ...rest } = p; return { ...rest, hasMeaning: !!vector, text: render(p), tokens: tokens(render(p)) } }
+const plain = p => { const { vector, ...rest } = p; return { ...rest, hasMeaning: !!vector, text: render(p), tokens: tokens(render(p)), skill: toSkill(p) } }
 
 function edges(procs) {
   const out = []
@@ -35,9 +35,14 @@ function bench() {
 }
 
 function state(store, sample) {
-  const procs = store.procedures(), runs = store.runs().map(({ steps, ...r }) => ({ ...r, cut: steps.filter(s => !s.kept).length }))
-  return { sample, consent: store.consent, holdout: store.holdout, hooks: hooksInstalled(), home: store.dir.replace(process.env.HOME, '~'), rules: { ...RULES, minUses: MIN_USES }, model: MODEL,
-    procedures: procs.map(plain), runs, edges: edges(procs), savings: savings(runs), bench: bench() }
+  const worth = savings(store.runs()), procs = store.procedures(), runs = store.runs().map(({ steps, ...r }) => ({ ...r, cut: steps.filter(s => !s.kept).length }))
+  // What each run with memory saved against the middle run without it. Below zero means it cost more.
+  for (const r of runs) {
+    const pair = r.arm === 'memory' && r.outcome === 'passed' && worth.pairs.find(p => p.id === r.recalled_id)
+    if (pair) r.saved = Object.fromEntries(['calls', 'tokens', 'cost'].map(k => [k, pair[k][0] === null || r[k] === null ? null : pair[k][0] - r[k]]))
+  }
+  return { version: store.version(), sample, consent: store.consent, holdout: store.holdout, hooks: hooksInstalled(), home: store.dir.replace(process.env.HOME, '~'), rules: { ...RULES, minUses: MIN_USES }, model: MODEL,
+    procedures: procs.map(plain), runs, edges: edges(procs), savings: worth, bench: bench() }
 }
 
 async function api(store, sample, req, body) {
@@ -55,6 +60,9 @@ async function api(store, sample, req, body) {
     return { ...c, text: renderChain(c), steps: c.steps.map(s => ({ ...s, proc: undefined, id: s.proc.id, title: s.proc.title, verify: s.proc.verify, writes: s.proc.writes })) }
   }
   if (at === 'POST /api/consent') { if (!['on', 'read-only', 'off'].includes(body.consent)) throw Object.assign(new Error('Unknown choice.'), { status: 400 }); store.set('consent', body.consent); return { consent: body.consent } }
+  if (at === 'GET /api/version') return { version: store.version() }
+  if (at === 'POST /api/mark') { if (!['pinned', 'paused', ''].includes(body.mark)) throw Object.assign(new Error('Unknown choice.'), { status: 400 }); store.mark(need('id'), body.mark); return { mark: body.mark } }
+  if (at === 'POST /api/holdout') { if (!(body.share >= 0 && body.share <= 0.5)) throw Object.assign(new Error('Choose a share from 0 to 0.5.'), { status: 400 }); store.set('holdout', body.share); return { holdout: body.share } }
   if (at === 'POST /api/remove') return { removed: store.remove(need('id')) }
   // The two endpoints other tools can call. "extract" stores nothing, "ingest" stores the run if learning is on.
   if (at === 'POST /v1/extract' || at === 'POST /v1/ingest') {

@@ -14,12 +14,12 @@ import { readTranscript } from '../src/transcript.js'
 const HELP = `sikka - remembers how your coding agent finished a task
 
 Set up
-  start                 turn learning on, get the local model, add the Claude Code hooks
+  start                 turn learning on and add the Claude Code hooks
   enable                learn from finished tasks, and recall them
   disable               recall only, learn nothing new
   forget                neither learn nor recall (stored data stays until you prune it)
   hooks [--remove]      add or remove the Claude Code hooks
-  model                 download the model that matches by meaning (about 23 MB)
+  model                 also match by meaning: gets a local model (about 500 MB)
   agents-md             print instructions for an AGENTS.md file
 
 Memory
@@ -46,7 +46,7 @@ async function openDash(store, sample = false) {
   say(`${sample ? 'Sample data. ' : ''}Dashboard: http://127.0.0.1:${server.address().port}   (Ctrl+C stops it)`)
 }
 async function getModel() {
-  say('Getting the model from huggingface.co. This is the only download, and none of your data is sent.')
+  say('Getting the engine from npm and the model from huggingface.co, about 500 MB on disk. None of your data is sent.')
   await load(true); say('The model is ready.')
 }
 
@@ -67,7 +67,7 @@ async function hook() {
 
 const commands = {
   hook,
-  async start() { store().set('consent', 'on'); await getModel(); say(`Hooks added to ${hooks(true)}`); say('Learning is on. New Claude Code sessions are remembered. Next: "sikka backfill" or "sikka dash".') },
+  start() { say(`Hooks added to ${hooks(true)}`); store().set('consent', 'on'); say('Learning is on. New Claude Code sessions are remembered.\nNext: "sikka backfill" learns from old sessions, "sikka dash" opens the map, and "sikka model" adds matching by meaning.') },
   enable() { store().set('consent', 'on'); say('Learning is on. Finished tasks are stored on this machine only.') },
   disable() { store().set('consent', 'read-only'); say('Learning is off. Recall still works.') },
   forget() { store().set('consent', 'off'); say('Learning and recall are off. Stored data was not deleted.') },
@@ -111,11 +111,11 @@ const commands = {
     const { loadSample } = await import('../src/sample.js')
     process.env.SIKKA_MODELS ||= path.join(home(), 'models')
     const s = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'sikka-demo-')))
-    loadSample(s)
+    loadSample(s, true)
     for (const p of s.procedures()) { const v = await embed(p.title); if (v) s.setVector(p.id, v) }
     await openDash(s, true)
   },
-  async status() { const s = store(), ps = s.procedures(); say(`Memory:      ${{ on: 'learning and recalling', 'read-only': 'recall only', off: 'off' }[s.consent]}\nHooks:       ${hooksInstalled() ? 'installed' : 'not installed (sikka hooks)'}\nMeaning:     ${await embed('test') ? 'ready' : 'no model (sikka model)'}\nProcedures:  ${ps.length} in ${new Set(ps.map(p => p.project)).size} projects\nStored in:   ${s.dir}`) },
+  async status() { const s = store(), ps = s.procedures(); say(`Memory:      ${{ on: 'learning and recalling', 'read-only': 'recall only', off: 'off' }[s.consent]}\nHooks:       ${hooksInstalled() ? 'installed' : 'not installed (sikka hooks)'}\nMeaning:     ${await embed('test') ? 'ready' : 'no model (sikka model)'}\nProcedures:  ${ps.length} in ${new Set(ps.map(p => p.project)).size} projects\nStored in:   ${s.dir}`); const log = path.join(home(), 'hook-errors.log'); if (fs.existsSync(log)) say(`Hook errors: see ${log}`) },
   async mcp() { const { serveMcp } = await import('../src/mcp.js'); await serveMcp(store()) },
 }
 let opened

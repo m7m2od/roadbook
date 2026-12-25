@@ -1,9 +1,10 @@
-import { mapTools } from './map.js'
+import { areaOf, createMap } from './map.js'
 
 const $ = s => document.querySelector(s)
+const SVG = new Set(['svg', 'path', 'rect', 'text', 'g', 'circle', 'line'])
 /** Builds an element. Text always goes in as text, so stored content can never run as code. */
 function h(tag, props, ...kids) {
-  const svg = ['svg', 'path', 'rect', 'text', 'g', 'title', 'circle'].includes(tag), el = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag)
+  const el = SVG.has(tag) ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag)
   for (const [k, v] of Object.entries(props || {})) if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (v !== null && v !== undefined && v !== false) el.setAttribute(k, v === true ? '' : v)
   el.append(...kids.flat(9).filter(k => k !== null && k !== undefined && k !== false && k !== ''))
   return el
@@ -12,178 +13,281 @@ async function api(url, body) {
   const r = await fetch(url, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const d = await r.json(); if (!r.ok) throw new Error(d.error); return d
 }
+
 let S, project = ''
-const PAGES = [['', 'Memory'], ['runs', 'Runs'], ['results', 'Results'], ['connect', 'Connect'], ['how', 'How it works']]
+const PAGES = [['', 'Map'], ['procedures', 'Library'], ['runs', 'Runs'], ['savings', 'Savings'], ['connect', 'Connect'], ['how', 'How it works']]
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform)
 const mine = xs => xs.filter(x => !project || x.project === project), nice = p => p.replace(/-[0-9a-f]{6}$/, '')
 const count = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`
-const date = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-const ago = t => { const m = Math.max(1, Math.round((Date.now() - t) / 6e4)); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago` }
-const cmd = t => h('code', { class: 'cmd' }, t), sheet = (title, ...kids) => h('section', { class: 'sheet' }, title && h('h2', {}, title), kids)
-const top = (title, text) => h('div', { class: 'top' }, h('h1', {}, title), text && h('p', {}, text))
-const link = p => h('a', { href: `#/procedures/${encodeURIComponent(p.id)}` }, p.title)
-const status = p => p.retired ? ['bad', 'Retired'] : p.missing.length ? ['bad', 'File missing'] : p.proven ? ['good', 'Ready'] : ['', 'Weak proof']
-const tag = ([c, t]) => h('span', { class: 'tag ' + c }, t)
-const { network, roads } = mapTools(h, count)
-let asked = { task: '', out: null, route: [] }, picture = 'network'
+const date = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }), day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 6e4)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago` }
+const cmd = t => h('code', {}, t), to = p => `#/procedures/${encodeURIComponent(p.id)}`, toRun = r => `#/runs/${encodeURIComponent(r.id)}`
+const link = p => h('a', { href: to(p) }, p.title)
+const status = p => p.mark === 'paused' ? ['off', 'Paused'] : p.retired ? ['bad', 'Retired'] : p.missing.length ? ['bad', 'File missing'] : p.proven ? ['good', p.mark === 'pinned' ? 'Pinned' : 'Ready'] : ['weak', 'Weak proof']
+const tag = ([c, t]) => h('span', { class: 'tag ' + c }, h('i', { 'aria-hidden': 'true' }), t)
+const RESULT = { passed: ['good', 'Passed'], failed: ['bad', 'Failed'], unknown: ['weak', 'No proof'] }
+const GIVEN = { memory: 'Used', plan: 'Plan', 'held back': 'Held back' }
 const VERB = { read: 'Read', write: 'Changed', check: 'Checked', execute: 'Ran', search: 'Searched', browse: 'Browsed', other: 'Used' }
+const pick = (options, now, choose, label) => h('div', { class: 'pick', role: 'group', 'aria-label': label }, options.map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(k === now), onclick: () => choose(k) }, t)))
+const top = (title, ...text) => h('div', { class: 'top' }, h('h1', {}, title), text.length > 0 && h('p', {}, text))
+const part = (title, ...kids) => h('section', { class: 'part' }, title && h('h2', {}, title), kids)
+const facts = rows => h('dl', { class: 'facts' }, rows.filter(Boolean).flatMap(([a, ...b]) => [h('dt', {}, a), h('dd', {}, b)]))
+function toast(text, href) { const el = h('div', { class: 'toast' }, href ? h('a', { href }, text) : text); $('#toasts').append(el); setTimeout(() => el.remove(), 6000) }
+async function copy(text, done = 'Copied') { try { await navigator.clipboard.writeText(text); toast(done) } catch { toast('The browser blocked copying. Select the text and copy it.') } }
+const copyBox = t => h('div', { class: 'copy' }, h('pre', {}, t), h('button', { type: 'button', onclick: () => copy(t) }, 'Copy'))
+async function act(work) { try { await work(); await refresh() } catch (e) { toast(e.message) } }
 
-function trail(steps, whole) {
-  const end = steps.findLast(s => s.kept)?.seq ?? 0
-  return h('ol', { class: 'trail' }, steps.filter(s => whole || s.kept).map(s => h('li', { class: `${s.kept ? 'kept' : 'cut'} ${s.seq === end ? 'end' : ''} ${end && s.seq > end ? 'past' : ''}` },
-    !s.kept && h('svg', { viewBox: '0 0 60 26', 'aria-hidden': 'true' }, h('path', { d: 'M2 2 Q4 14 20 14 H50 M50 6 V22' })),
-    h('b', {}, s.seq === end ? 'Proved by' : VERB[s.class]), cmd(s.target || s.tool), s.times > 1 && h('span', { class: 'soft small' }, ` ${s.times} times`), h('span', { class: 'did ' + (s.ok === false ? 'bad' : 'soft') }, s.ok === false ? 'failed' : s.ok ? 'worked' : 'not known'),
-    s.why && h('span', { class: 'why' }, s.why))))
+/* ---------- Map ---------- */
+let map, stage, asked = { task: '', plan: false }, side = 'places', chosen = null, answer = null
+
+function buildStage() {
+  const canvas = h('canvas', { 'aria-hidden': 'true' }), tip = h('div', { class: 'tip', hidden: true })
+  const box = h('input', { id: 'task', type: 'text', autocomplete: 'off', placeholder: 'Describe a task to see what your agent would get' })
+  const left = h('aside', { class: 'panel left', 'aria-label': 'Procedures and activity' }), right = h('aside', { class: 'panel right', 'aria-label': 'Details', 'aria-live': 'polite', hidden: true }), mode = h('div')
+  const drawMode = () => mode.replaceChildren(pick([[false, 'Recall'], [true, 'Plan']], asked.plan, k => { asked.plan = k; drawMode(); box.focus() }, 'What to ask for'))
+  drawMode()
+  const form = h('form', { class: 'ask', onsubmit: e => { e.preventDefault(); ask() } }, mode, h('label', { for: 'task', class: 'hide' }, 'Task'), box, h('button', { class: 'lamp' }, 'Ask memory'))
+  const key = h('p', { class: 'key' }, h('i', { class: 'dot' }), 'Ready', h('i', { class: 'dot weak' }), 'Weak proof', h('i', { class: 'dot bad' }), 'Not in use', h('i', { class: 'dot lit' }), 'Recalled')
+  const zoom = h('div', { class: 'zoom' }, h('button', { type: 'button', 'aria-label': 'Zoom in', onclick: () => map.zoom(1.4) }, '+'), h('button', { type: 'button', 'aria-label': 'Zoom out', onclick: () => map.zoom(0.7) }, '−'), h('button', { type: 'button', onclick: () => map.all() }, 'Fit'))
+  stage = { el: h('div', { class: 'stage' }, h('h1', { class: 'hide' }, 'Map of what your agent knows'), h('div', { class: 'land' }, canvas, tip, zoom, key), form, left, right), left, right, box, drawMode }
+  map = createMap(canvas, {
+    onPick: p => { if (p) choose(p); else if (chosen) close() },
+    onHover: x => { tip.hidden = !x; if (!x) return; const files = [...new Set(x.links.flatMap(l => l.files))]; tip.replaceChildren(h('strong', {}, x.p.title), h('div', {}, `${count(x.p.kept.length, 'step')}. ${status(x.p)[1]}.`), files.length > 0 && h('div', {}, 'Shares ', cmd(files[0]), files.length > 1 && ` and ${files.length - 1} more`)); const land = canvas.clientWidth; tip.style.left = Math.min(land - 290, Math.max(10, x.x + 16)) + 'px'; tip.style.top = x.y + 18 + 'px' },
+  })
 }
-function trailBox(run) {
-  const box = h('div'), cut = run.steps.filter(s => !s.kept).length
-  const draw = whole => box.replaceChildren(h('div', { class: 'row' }, h('button', { 'aria-pressed': String(whole), onclick: () => draw(true) }, `Whole run (${run.steps.length})`), h('button', { 'aria-pressed': String(!whole), onclick: () => draw(false) }, `Only the way (${run.steps.length - cut})`)), trail(run.steps, whole))
-  draw(true); return box
+function pad() { const wide = innerWidth > 900; map.padding(wide ? { l: 350, r: stage.right.hidden ? 0 : 400, t: 20, b: 90 } : { l: 0, r: 0, t: 0, b: 0 }) }
+function close() { chosen = null; answer = null; map.clear(); map.pick(null); stage.right.hidden = true; pad(); drawLeft() }
+function openRight(...kids) { stage.right.hidden = false; stage.right.replaceChildren(h('button', { class: 'shut', type: 'button', 'aria-label': 'Close', onclick: close }, '×'), ...kids.flat(9).filter(Boolean)); stage.right.scrollTop = 0; pad() }
+function choose(p, move = true) {
+  chosen = p.id
+  openRight(h('div', { class: 'row' }, tag(status(p)), h('span', { class: 'soft' }, areaOf(p))), h('h2', {}, p.title),
+    h('p', { class: 'soft' }, p.retired || (p.missing.length ? `${p.missing[0]} no longer exists.` : p.recalled ? `Handed over ${count(p.recalled, 'time')}. ${p.passes} passed, ${p.fails} failed.` : 'Not handed over yet.')),
+    way(p.kept), h('div', { class: 'row' }, h('a', { class: 'button main', href: to(p) }, 'Open'), marks(p)))
+  map.pick(p.id, move); drawLeft()
+}
+const way = steps => h('ol', { class: 'way' }, steps.slice(0, 12).map((s, i) => h('li', { class: i === steps.length - 1 ? 'end' : '' }, h('span', {}, i === steps.length - 1 ? 'Proved by' : VERB[s.class]), cmd(s.target || s.tool))), steps.length > 12 && h('li', {}, h('span', {}, `and ${steps.length - 12} more`)))
+const marks = p => [['pinned', 'Pin', 'Unpin'], ['paused', 'Pause', 'Resume']].map(([m, on, off]) => h('button', { type: 'button', title: m === 'pinned' ? 'Prefer this way over other ways to do the same task' : 'Never hand this to an agent', onclick: () => act(() => api('/api/mark', { id: p.id, mark: p.mark === m ? '' : m })) }, p.mark === m ? off : on))
+
+async function ask() {
+  const task = stage.box.value.trim(); asked.task = task
+  if (!task) return stage.box.focus()
+  if (asked.plan && !project) { map.clear(); return openRight(h('h2', {}, 'Choose a project'), h('p', {}, 'A plan joins procedures of one project. Pick one, then ask again.'), h('div', { class: 'row' }, projects().map(n => h('button', { type: 'button', onclick: () => { setProject(n); ask() } }, nice(n))))) }
+  try {
+    const r = await api(asked.plan ? '/api/chain' : '/api/recall', { task, project }); answer = r; chosen = null
+    if (asked.plan) { openRight(planView(r)); map.route(r.steps.map(s => s.id)) }
+    else { openRight(recallView(r)); map.route(r.use ? [r.use] : [], r.hits.map(x => [x.id])) }
+  } catch (e) { map.clear(); openRight(h('h2', {}, 'That did not work'), h('p', {}, e.message)) }
+  drawLeft()
+}
+function recallView(r) {
+  const meter = (name, v, need) => h('div', { class: 'meter' }, h('span', {}, name), h('div', {}, h('i', { style: `width:${Math.max(0, Math.min(1, v)) * 100}%` }), h('u', { style: `left:${need * 100}%` })), h('span', { class: 'n' }, v.toFixed(2)))
+  const best = r.hits.find(x => x.id === r.use), rest = r.hits.filter(x => x.id !== r.use).slice(0, 5)
+  const hit = x => h('li', { class: x === best ? 'won' : '' }, h('a', { href: to(x), onmouseenter: () => map.glow(x.id), onmouseleave: () => map.glow(null) }, x.title), h('p', { class: 'soft' }, x.reason), meter('Words', x.lexical, S.rules.lexicalUse), meter('Meaning', x.semantic, S.rules.semanticWithWord))
+  return [h('p', { class: 'soft' }, `Compared with ${count(r.searched, 'procedure')} in ${Math.max(1, Math.round(r.ms))} ms`), h('h2', {}, best ? best.title : 'Your agent gets nothing'),
+    best ? [h('p', {}, best.reason), h('h3', {}, 'Your agent gets this'), h('pre', { class: 'lit' }, r.text)] : h('p', {}, 'No stored way is close enough. Silence is safer than the wrong road.'),
+    r.hits.length > 0 && [h('h3', {}, best ? 'How it scored' : 'The closest ones'), h('ul', { class: 'hits' }, best && hit(best), rest.map(hit)), h('p', { class: 'soft' }, 'The upright mark is the score needed to hand it over.')],
+    !r.meaningUsed && h('p', { class: 'soft' }, 'The meaning model is not installed, so only words were compared. Run “sikka model”.')]
+}
+const planView = c => [h('h2', {}, c.steps.length ? `A plan of ${count(c.steps.length, 'procedure')}` : 'No plan'),
+  c.steps.length ? h('ol', { class: 'plan' }, c.steps.map(s => h('li', {}, link(s), s.bridge && h('p', {}, 'Added, because a later step needs ', cmd(s.makes), '.'), h('p', { class: 'soft' }, 'Proved by ', cmd(s.verify))))) : h('p', {}, 'No part of this task is in memory.'),
+  c.gaps.map(t => h('p', {}, h('strong', {}, 'Not in memory: '), t)), c.steps.length > 0 && [h('h3', {}, 'Your agent gets this'), h('pre', { class: 'lit' }, c.text)]]
+
+function drawLeft() {
+  const ps = mine(S.procedures), rs = mine(S.runs), lit = new Set(answer ? answer.use ? [answer.use] : (answer.steps || []).map(s => s.id) : []), at = stage.left.querySelector('ul')?.scrollTop
+  const list = side === 'places' ? ps.slice(0, 60).map(p => h('li', {}, h('button', { type: 'button', class: lit.has(p.id) ? 'lit' : '', 'aria-current': p.id === chosen ? 'true' : null, onclick: () => { map.clear(); answer = null; choose(p) }, onmouseenter: () => map.glow(p.id), onmouseleave: () => map.glow(null) }, h('i', { class: 'dot ' + (lit.has(p.id) ? 'lit' : status(p)[0]), title: status(p)[1] }), h('span', {}, p.title), h('small', {}, `${count(p.kept.length, 'step')}, ${ago(p.updated)}`))))
+    : rs.slice(0, 60).map(r => h('li', {}, h('a', { href: toRun(r) }, h('i', { class: 'dot ' + (r.arm === 'memory' ? 'lit' : RESULT[r.outcome][0]) }), h('span', {}, r.task), h('small', {}, `${r.arm === 'memory' ? 'Used memory, ' : r.arm === 'held back' ? 'Memory held back, ' : ''}${RESULT[r.outcome][1].toLowerCase()} in ${count(r.calls, 'call')}, ${ago(r.ended)}`))))
+  stage.left.replaceChildren(h('div', { class: 'head' }, h('p', { class: 'big' }, ps.length.toLocaleString(), h('span', {}, ps.length === 1 ? 'procedure' : 'procedures')), h('p', { class: 'soft' }, `${ps.reduce((n, p) => n + p.kept.length, 0).toLocaleString()} steps, learned from ${count(rs.length, 'run')}`), pick([['places', 'Newest'], ['runs', 'Activity']], side, k => { side = k; drawLeft() }, 'List')),
+    h('ul', {}, list), h('a', { class: 'more', href: side === 'places' ? '#/procedures' : '#/runs' }, side === 'places' ? `Open the library${ps.length > map.limit ? `. The map shows the newest ${map.limit}.` : ''}` : 'See all runs'))
+  if (at) stage.left.querySelector('ul').scrollTop = at
+}
+function mapPage() {
+  if (!S.runs.length) return [h('div', { class: 'empty' }, top('Uncharted', 'Your agent has not finished a task yet. Connect it, and each task that is proved becomes a place on the map.'), copyBox('sikka start      # learn from new Claude Code sessions\nsikka backfill   # learn from old sessions of this project'), h('a', { class: 'button main', href: '#/connect' }, 'Connect an agent'))]
+  if (!stage) buildStage()
+  map.data(mine(S.procedures)); drawLeft(); pad()
+  if (chosen) { const p = S.procedures.find(p => p.id === chosen); if (p) choose(p, false); else close() }
+  return [stage.el]
 }
 
-const MEASURES = { calls: ['Tool calls', n => Math.round(n * 10) / 10], tokens: ['Tokens', n => Math.round(n).toLocaleString()], cost: ['Cost', n => '$' + n.toFixed(n < 1 ? 3 : 2)], seconds: ['Time', n => n < 90 ? Math.round(n) + ' s' : Math.round(n / 60) + ' min'] }
-function savingsBox() {
-  const box = h('div')
-  const draw = k => {
-    const [, show] = MEASURES[k], pairs = S.savings.pairs.filter(p => (!project || S.procedures.find(q => q.id === p.id)?.project === project) && p[k][0] !== null && p[k][1] !== null), max = Math.max(1e-9, ...pairs.flatMap(p => p[k]))
-    const a = pairs.reduce((t, p) => t + p[k][0], 0), b = pairs.reduce((t, p) => t + p[k][1], 0)
-    box.replaceChildren(h('div', { class: 'row' }, Object.entries(MEASURES).map(([m, [t]]) => h('button', { 'aria-pressed': String(m === k), onclick: () => draw(m) }, t))), h('br'),
-      ...(pairs.length ? [h('p', {}, h('strong', {}, `${Math.abs(Math.round((b - a) / a * 100))}% ${b <= a ? 'less' : 'more'} with memory`), `, over ${count(pairs.length, 'task')} done both ways.`),
-        ...pairs.map(p => h('div', { class: 'pair' }, h('h3', {}, h('a', { href: `#/procedures/${encodeURIComponent(p.id)}` }, p.task)),
-          [['Without memory', 0, p.withoutRuns], ['With memory', 1, p.withRuns]].map(([t, i, n]) => h('div', { class: 'bar' + (i ? ' with' : ''), title: `${t}: middle value of ${count(n, 'run')}` }, h('span', {}, t), h('div', {}, h('i', { style: `width:${p[k][i] / max * 65}%` }), `${show(p[k][i])}`, h('span', { class: 'soft small' }, count(n, 'run'))))))),
-        h('p', { class: 'soft small' }, 'Middle values of runs that passed. A few runs show a direction, not a proof.')] : [h('p', {}, 'There is nothing to compare yet. A comparison appears when the same task has passed both with and without memory.')]))
+/* ---------- Replay ---------- */
+let playing = null
+function replay(run, whole = true) {
+  const box = h('div', { class: 'replay' }), all = run.steps, end = all.findLast(s => s.kept)?.seq
+  const build = () => {
+    clearInterval(playing)
+    const steps = all.filter(s => whole || s.kept); let now = steps.length - 1
+    const strip = h('div', { class: 'strip', 'aria-hidden': 'true' }, steps.map((s, i) => h('i', { class: `${s.kept ? 'kept' : 'cut'} ${s.ok === false ? 'bad' : ''}`, onclick: () => { stop(); show(i, true) } })))
+    const slide = h('input', { type: 'range', min: 0, max: Math.max(0, steps.length - 1), value: now, 'aria-label': 'Step', oninput: e => { stop(); show(+e.target.value, true) } }), told = h('span', { class: 'soft n' }), play = h('button', { type: 'button', class: 'main', onclick: () => playing ? stop() : start() }, 'Replay')
+    const rows = steps.map(s => h('li', { class: `${s.kept ? 'kept' : 'cut'} ${s.seq === end ? 'end' : ''}` }, h('div', {}, h('b', {}, s.seq === end ? 'Proved by' : VERB[s.class]), ' ', cmd(s.target || s.tool), s.times > 1 && h('small', {}, `${s.times} times`), h('small', { class: s.ok === false ? 'bad' : '' }, s.ok === false ? 'failed' : s.ok ? '' : 'result not known')), s.why && h('p', { class: 'soft' }, s.why)))
+    const show = (i, follow) => { now = i; slide.value = i; slide.setAttribute('aria-valuetext', `${VERB[steps[i]?.class] || ''} ${steps[i]?.target || ''}`); told.textContent = `${i + 1} of ${steps.length}`; [...strip.children].forEach((e, j) => e.classList.toggle('ahead', j > i)); rows.forEach((e, j) => { e.classList.toggle('ahead', j > i); e.classList.toggle('now', follow && j === i) }); if (follow) { const r = rows[i].getBoundingClientRect(); if (r.top < 140 || r.bottom > innerHeight - 40) rows[i].scrollIntoView({ block: 'center' }) } }
+    const stop = () => { clearInterval(playing); playing = null; play.textContent = 'Replay' }
+    const start = () => { play.textContent = 'Stop'; if (now >= steps.length - 1) show(0, true); playing = setInterval(() => { if (!box.isConnected || now >= steps.length - 1) return stop(); show(now + 1, true) }, Math.max(140, Math.min(600, 9000 / steps.length))) }
+    box.replaceChildren(h('div', { class: 'deck' }, play, h('div', { class: 'reel' }, strip, slide), told, pick([[true, `Whole run (${all.length})`], [false, `Kept steps (${all.filter(s => s.kept).length})`]], whole, k => { whole = k; build() }, 'Steps to show')), h('ol', { class: 'trail' }, rows))
+    if (steps.length) show(now, false)
   }
-  draw('calls'); return box
+  build(); return box
+}
+/** Lines up two ways of doing a task: shared steps side by side, the others where they happen. */
+function compare(a, b) {
+  const k = s => s.class + '|' + s.target, A = a.kept, B = b.kept, n = A.length, m = B.length, t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1))
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i][j] = k(A[i]) === k(B[j]) ? 1 + t[i + 1][j + 1] : Math.max(t[i + 1][j], t[i][j + 1])
+  const rows = []; let i = 0, j = 0
+  while (i < n || j < m) { if (i < n && j < m && k(A[i]) === k(B[j])) rows.push([A[i++], B[j++]]); else if (j >= m || (i < n && t[i + 1][j] >= t[i][j + 1])) rows.push([A[i++], null]); else rows.push([null, B[j++]]) }
+  const cell = (s, other) => h('td', { class: s ? other ? '' : 'only' : 'none' }, s ? [h('b', {}, VERB[s.class]), ' ', cmd(s.target)] : h('span', { class: 'hide' }, 'No step'))
+  const head = p => h('th', {}, p === a ? 'This one' : h('a', { href: to(p) }, 'The other one'), h('small', {}, `${count(p.kept.length, 'step')}, ${p.passes} passed, ${p.fails} failed`))
+  return h('div', { class: 'wide' }, h('table', { class: 'diff' }, h('thead', {}, h('tr', {}, head(a), head(b))), h('tbody', {}, rows.map(([x, y]) => h('tr', {}, cell(x, y), cell(y, x))))))
 }
 
-const views = {
-  ''() {
-    const all = mine(S.procedures), ps = all.slice(0, 50)
-    if (!mine(S.runs).length) return [top('No tasks recorded yet'), sheet('Start here', h('p', {}, 'Run these in a terminal. Everything stays on this machine.'), h('pre', {}, 'sikka start      # learn from new Claude Code sessions\nsikka backfill   # learn from old sessions of this project\nsikka demo       # look around with sample data'))]
-    const out = h('div', { 'aria-live': 'polite' }), box = h('input', { id: 'task', type: 'text', placeholder: 'Describe a task, for example: the auth session test is failing again', autocomplete: 'off' }), side = h('div'), list = h('ol', { class: 'ways' })
-    box.value = asked.task
-    const drawList = () => list.replaceChildren(...ps.map(p => h('li', { class: asked.route.includes(p.id) ? 'lit' : '' }, h('span', { class: 'light ' + (status(p)[0] || 'weak'), title: status(p)[1] }), h('span', {}, link(p), status(p)[1] !== 'Ready' && h('span', { class: 'soft small' }, ` ${status(p)[1]}`)), h('span', { class: 'soft small' }, count(p.kept.length, 'step')), h('span', { class: 'soft small' }, ago(p.updated)))))
-    const drawMap = k => { picture = k; side.replaceChildren(h('div', { class: 'row' }, [['network', 'Network'], ['roads', 'Roads']].map(([m, t]) => h('button', { 'aria-pressed': String(m === k), onclick: () => drawMap(m) }, t))), ...(k === 'roads' ? roads(all, asked.route) : network(ps, asked.route[0]))) }
-    const run = async plan => {
-      if (!box.value.trim()) return box.focus()
-      if (plan && !project) { asked = { task: box.value, out: [sheet('', h('p', {}, 'A plan needs one project. Choose it at the top of the page.'))], route: [] } } else try {
-        const r = await api(plan ? '/api/chain' : '/api/recall', { task: box.value, project })
-        asked = { task: box.value, out: plan ? planView(r) : recallView(r), route: plan ? r.steps.map(x => x.id) : r.use ? [r.use] : [] }
-        if (asked.route.length) picture = 'roads'
-      } catch (e) { asked = { task: box.value, out: [sheet('', h('p', { class: 'bad' }, e.message))], route: [] } }
-      show()
-    }
-    const show = () => { out.replaceChildren(...(asked.out || [])); drawList(); drawMap(picture) }
-    show()
-    return [h('div', { class: 'top' }, h('h1', {}, count(all.length, 'procedure')), h('p', {}, `${all.reduce((n, p) => n + p.kept.length, 0).toLocaleString()} steps, learned from ${count(mine(S.runs).length, 'task')}.${all.length > 50 ? ' The newest 50 are shown. ' : ' '}`, h('a', { href: '#/procedures' }, 'Search all'))),
-      h('form', { class: 'askbar', onsubmit: e => { e.preventDefault(); run(false) } }, h('label', { for: 'task' }, 'What would you ask your agent?'), box, h('button', { class: 'main' }, 'Recall'), h('button', { type: 'button', onclick: () => run(true) }, 'Build a plan')),
-      out, h('div', { class: 'two home' }, h('section', { class: 'sheet', 'aria-label': 'Procedures' }, list), h('section', { class: 'sheet', 'aria-label': 'Map' }, side))]
-  },
-  results() {
-    const ps = mine(S.procedures), rs = mine(S.runs), given = rs.filter(r => r.arm), poor = ps.filter(p => p.retired || p.missing.length), refused = rs.filter(r => r.refused)
-    return [top('Results', 'Whether memory helped, including the runs where it did not.'),
-      h('div', { class: 'two' }, h('div', {}, sheet('Does it help?', savingsBox()), sheet('Each run with memory', perRun(given)), sheet('Benchmarks', benchBox())),
-        h('div', {}, sheet('Needs attention', poor.length ? h('ul', { class: 'list' }, poor.slice(0, 6).map(p => h('li', {}, link(p), h('div', { class: 'small' }, p.retired || `No longer exists: ${p.missing[0]}`)))) : h('p', {}, 'Nothing. Every stored way can still be used.')),
-          sheet('Not stored, and why', refused.length ? [h('ul', { class: 'list' }, refused.slice(0, 6).map(r => h('li', {}, h('a', { href: `#/runs/${encodeURIComponent(r.id)}` }, r.task), h('div', { class: 'soft small' }, r.refused)))), h('a', { href: '#/runs' }, `See all ${refused.length}`)] : h('p', {}, 'Every recorded task was stored.'))))]
-  },
-  connect() {
-    const copy = t => h('div', { class: 'copy' }, h('pre', {}, t), h('button', { onclick: async e => { const b = e.target; try { await navigator.clipboard.writeText(t); b.textContent = 'Copied' } catch { b.textContent = 'Select and copy' } setTimeout(() => (b.textContent = 'Copy'), 1500) } }, 'Copy'))
-    return [top('Connect', 'Memory works with any agent that can run a command or send JSON. No account and no key are needed.'), h('div', { class: 'two' }, h('div', {},
-      sheet('Claude Code', h('p', {}, tag(S.hooks ? ['good', 'Connected'] : ['', 'Not connected']), ' Records each finished task, and recalls before each prompt.'), copy('sikka start'), h('p', { class: 'soft small' }, 'To disconnect: sikka hooks --remove')),
-      sheet('Codex, Cursor, OpenCode, Devin and others', h('p', {}, 'Add the instructions to the project. The agent then runs the commands itself.'), copy('sikka agents-md >> AGENTS.md')),
-      sheet('Any app that supports MCP', h('p', {}, 'Five tools, all read-only.'), copy('claude mcp add sikka -- sikka mcp')),
-      sheet('Your own agent', h('p', {}, 'Send one finished run. This works while the dashboard is open.'), copy(`curl ${location.origin}/v1/ingest -H 'content-type: application/json' -d '{\n  "session_id": "run-1", "task_description": "Rotate the TLS certificate", "cwd": "/path/to/project",\n  "tool_calls": [{"name": "shell", "input": {"command": "certbot renew"}, "result": {"ok": true}}]\n}'`))),
-      h('div', {}, sheet('Memory', consentBox()), sheet('What is stored', h('p', {}, 'The first line of the task, tool names, file paths, commands, and whether each call worked.'), h('p', {}, 'Never stored: file contents, command output, or the conversation. Nothing is sent anywhere.'))))]
-  },
-  procedures(id) {
-    if (id) return procedure(id)
-    const list = h('ul', { class: 'list' }), draw = q => { const hits = mine(S.procedures).filter(p => (p.title + p.writes.join(' ') + p.verify).toLowerCase().includes(q.toLowerCase())); list.replaceChildren(...hits.slice(0, 200).map(p => h('li', {}, link(p), ' ', tag(status(p)), h('div', { class: 'soft small' }, `${nice(p.project)}. ${count(p.kept.length, 'step')}. ${p.recalled ? `Handed over ${count(p.recalled, 'time')}: ${p.passes} passed, ${p.fails} failed.` : 'Not handed over yet.'}`))), ...(hits.length ? [] : [h('li', {}, 'No procedure matches.')])) }
-    draw('')
-    return [top('All procedures', 'Each one is a way that worked, with the command that proved it.'), sheet('', h('label', {}, 'Search by task, file or command ', h('input', { type: 'search', oninput: e => draw(e.target.value) })), h('br'), h('br'), list)]
-  },
-  runs(id) {
-    if (id) return runPage(id)
-    const body = h('tbody'), names = { '': 'All', passed: 'Passed', failed: 'Failed', unknown: 'No proof' }, bar = h('div', { class: 'row' })
-    const draw = f => { bar.replaceChildren(...Object.entries(names).map(([k, t]) => h('button', { 'aria-pressed': String(k === f), onclick: () => draw(k) }, `${t} (${mine(S.runs).filter(r => !k || r.outcome === k).length})`)))
-      body.replaceChildren(...mine(S.runs).filter(r => !f || r.outcome === f).slice(0, 300).map(r => h('tr', {}, h('td', {}, h('a', { href: `#/runs/${encodeURIComponent(r.id)}` }, r.task), r.refused && h('div', { class: 'soft small' }, r.refused)), h('td', {}, { passed: tag(['good', 'Passed']), failed: tag(['bad', 'Failed']), unknown: tag(['', 'No proof']) }[r.outcome]), h('td', {}, { memory: 'Yes', plan: 'Plan', 'held back': 'Held back' }[r.arm] || 'No'), h('td', { class: 'n' }, r.calls), h('td', { class: 'n' }, r.tokens?.toLocaleString() ?? ''), h('td', { class: 'n' }, r.cost !== null ? '$' + r.cost.toFixed(2) : ''), h('td', {}, date(r.ended))))) }
-    draw('')
-    return [top('Runs', 'Every task that was recorded, including those that were not worth storing. The newest 300 are listed.'), sheet('', bar, h('br'), h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Task'), h('th', {}, 'Result'), h('th', {}, 'Memory'), h('th', { class: 'n' }, 'Tool calls'), h('th', { class: 'n' }, 'Tokens'), h('th', { class: 'n' }, 'Cost'), h('th', {}, 'Date'))), body)))]
-  },
-  how() {
-    const r = S.rules, li = (t, ...k) => h('li', {}, h('div', {}, h('h3', {}, t), k.map(x => h('p', {}, x))))
-    return [top('How it works', 'Agents forget how they did things. They search for the same files and make the same mistakes each time. Sikka keeps the way that worked.'),
-      h('div', { class: 'two' }, sheet('From a run to a memory', h('ol', { class: 'stages' },
-        li('Record', 'When a turn ends, Sikka reads the tool calls from the session file. It keeps the tool, the file or command, and whether it worked. It never keeps file contents, output or the conversation.'),
-        li('Clean', 'Passwords, keys, email addresses and your home folder name are removed before anything is saved.'),
-        li('Cut the dead ends', 'Fixed rules remove failed calls, searches, repeats, and everything after the final proof. No AI model is used, so the same run always gives the same result.'),
-        li('Ask for proof', 'A run is stored only if something changed and a command then succeeded. A test or build is strong proof. Anything else is weak proof, and is only suggested until it works a second time.'),
-        li('Match', 'Each new task is compared in three ways: by exact file or command, by shared words, and by meaning. The three rankings are combined by position.', `Common words such as “fix” and “test” count for little. Meaning alone is never enough, because “fix the auth test” and “fix the payment test” look alike to a model.`),
-        li('Hand over, or stay silent', 'At most one procedure is given, as a short note marked as reference data. If nothing is close enough, the agent gets nothing.'),
-        li('Learn from the result', `After ${r.minUses} later runs, a procedure that failed more than it passed is retired. If a file it changed is gone, it is not used.`),
-        li('Compare honestly', `${Math.round(S.holdout * 100)}% of matches are held back on purpose. They show how the same task goes without help.`))),
-      h('div', {}, sheet('Limits used now', h('dl', { class: 'facts' }, [['Shared words, to hand over', r.lexicalUse], ['Meaning, with a shared word', r.semanticWithWord], ['Later runs before retiring', r.minUses], ['Matches held back', Math.round(S.holdout * 100) + '%']].flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, String(b))]))),
-        sheet('Where the ideas come from', h('ul', { class: 'list' }, [['Memorable', 'https://www.memorable.sh/whitepaper', 'The product that inspired this one. Sikka is separate and not connected to it.'], ['Agent Workflow Memory', 'https://arxiv.org/abs/2409.07429', 'Rules can extract workflows as well as a model on one benchmark.'], ['Reciprocal Rank Fusion', 'https://research.google/pubs/pub36196/', 'How the three rankings are combined.'], ['How Memory Management Impacts LLM Agents', 'https://arxiv.org/abs/2505.16067', 'Storing everything hurts. Agents repeat stored mistakes.'], ['More Skills, Worse Agents?', 'https://arxiv.org/abs/2605.24050', 'Picking the wrong skill does harm, so silence is a valid answer.'], ['MINJA', 'https://arxiv.org/abs/2503.03704', 'Memory can be attacked, so stored text is treated as data.']].map(([t, u, d]) => h('li', {}, h('a', { href: u, rel: 'noreferrer', target: '_blank' }, t), h('div', { class: 'soft small' }, d)))))))]
-  },
+/* ---------- Savings ---------- */
+const MEASURES = { tokens: ['Tokens', n => Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : Math.abs(n) >= 1e4 ? Math.round(n / 1e3) + 'k' : Math.round(n).toLocaleString(), 'tokens'], calls: ['Tool calls', n => (Math.round(n * 10) / 10).toLocaleString(), 'tool calls'], cost: ['Cost', n => (n < 0 ? '−$' : '$') + Math.abs(n).toFixed(2), ''] }
+let measure = 'tokens'
+/** The running total. It goes down when a run with memory cost more than the usual run without it. */
+function chart(points, show) {
+  const W = 1000, H = 300, L = 8, R = 70, T = 18, B = 30, ys = points.map(p => p.sum), lo = Math.min(0, ...ys), hi = Math.max(1e-9, ...ys), t0 = points[0].t, t1 = points.at(-1).t
+  const x = t => L + (t1 > t0 ? (t - t0) / (t1 - t0) : 1) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B)
+  const line = points.map((p, i) => i ? `H${x(p.t).toFixed(1)}V${y(p.sum).toFixed(1)}` : `M${x(p.t).toFixed(1)} ${y(p.sum).toFixed(1)}`).join('')
+  const cross = h('line', { class: 'cross', y1: T, y2: H - B }), dot = h('circle', { class: 'spot', r: 5 }), tip = h('div', { class: 'tip', hidden: true })
+  const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'img', 'aria-label': `Running total, from ${day(t0)} to ${day(t1)}. It ends at ${show(ys.at(-1))}.` },
+    [hi, (hi + lo) / 2, ...(lo < 0 ? [] : [0])].map(v => [h('line', { class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v) }), h('text', { x: W - R + 10, y: y(v) + 4 }, show(v))]), lo < 0 && h('line', { class: 'grid', x1: L, x2: W - R, y1: y(0), y2: y(0) }),
+    h('path', { class: 'area', d: `${line}V${y(0)}H${x(t0)}Z` }), h('path', { class: 'line', d: line }), h('text', { x: L, y: H - 6 }, day(t0)), h('text', { x: W - R, y: H - 6, 'text-anchor': 'end' }, day(t1)), cross, dot)
+  const wrap = h('div', { class: 'plot', onpointermove: e => { const r = svg.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * W, p = points.reduce((a, b) => Math.abs(x(b.t) - at) < Math.abs(x(a.t) - at) ? b : a); wrap.classList.add('on'); cross.setAttribute('x1', x(p.t)); cross.setAttribute('x2', x(p.t)); dot.setAttribute('cx', x(p.t)); dot.setAttribute('cy', y(p.sum)); tip.hidden = false; tip.replaceChildren(h('strong', {}, show(p.sum)), h('div', {}, p.r.task), h('div', { class: 'soft' }, `${p.d < 0 ? 'Cost' : 'Saved'} ${show(Math.abs(p.d))}${p.d < 0 ? ' more' : ''}, ${day(p.t)}`)); tip.style.left = Math.min(r.width - 280, Math.max(0, x(p.t) / W * r.width + 14)) + 'px'; tip.style.top = '10px' }, onpointerleave: () => { tip.hidden = true; wrap.classList.remove('on') } }, svg, tip)
+  return wrap
 }
-
-function consentBox() {
-  const text = { on: 'Learns from finished tasks and hands them back.', 'read-only': 'Hands back what it knows, but learns nothing new.', off: 'Neither learns nor recalls. Stored data is kept.' }
-  return [h('div', { class: 'row', role: 'group', 'aria-label': 'Memory' }, [['on', 'Learn and recall'], ['read-only', 'Recall only'], ['off', 'Off']].map(([k, t]) => h('button', { 'aria-pressed': String(S.consent === k), onclick: async () => { await api('/api/consent', { consent: k }); await refresh() } }, t))), h('br'), h('p', {}, text[S.consent]),
-    h('dl', { class: 'facts small' }, h('dt', {}, 'Claude Code'), h('dd', {}, S.hooks ? 'Connected' : ['Not connected']), h('dt', {}, 'Stored in'), h('dd', {}, cmd(S.home)))]
-}
-/** One bar per run: fewer calls than without memory goes left, more goes right. */
-function perRun(given) {
-  const rows = given.filter(r => r.arm === 'memory').map(r => { const pair = S.savings.pairs.find(p => p.id === r.recalled_id); return { r, d: pair && r.outcome === 'passed' ? r.calls - pair.calls[0] : null } }), max = Math.max(1, ...rows.map(x => Math.abs(x.d ?? 0)))
-  if (!rows.length) return h('p', {}, 'No task has matched an earlier one yet.')
-  return h('ul', { class: 'each' }, rows.slice(0, 20).map(({ r, d }) => h('li', {}, h('a', { href: `#/runs/${encodeURIComponent(r.id)}` }, r.task), h('span', { class: 'swing', 'aria-hidden': 'true' }, d !== null && h('i', { class: d > 0 ? 'more' : '', style: `width:${Math.abs(d) / max * 50}%;${d > 0 ? 'left:50%' : 'right:50%'}` })), h('span', { class: d === null ? 'bad' : '' }, d === null ? { failed: 'The run failed', unknown: 'No proof', passed: 'Nothing to compare' }[r.outcome] : d === 0 ? 'Same' : `${count(Math.round(Math.abs(d) * 10) / 10, 'call')} ${d < 0 ? 'fewer' : 'more'}`))))
+function savingsPage() {
+  const [, show, unit] = MEASURES[measure], rs = mine(S.runs), known = rs.filter(r => r.saved && r.saved[measure] !== null).sort((a, b) => a.ended - b.ended); let sum = 0
+  const points = known.map(r => ({ r, t: r.ended, d: r.saved[measure], sum: sum += r.saved[measure] })), worse = known.filter(r => r.saved[measure] < 0).length
+  const pairs = S.savings.pairs.filter(p => (!project || S.procedures.find(q => q.id === p.id)?.project === project) && p[measure][0] !== null && p[measure][1] !== null).sort((a, b) => (b[measure][0] - b[measure][1]) - (a[measure][0] - a[measure][1])), max = Math.max(1e-9, ...pairs.flatMap(p => p[measure]))
+  // Tasks that came back, but never ended with a proof. These are the ones worth a test.
+  const again = [...Map.groupBy(rs.filter(r => r.task_key), r => r.project + '\n' + r.task_key).values()].filter(g => g.length > 1 && !g.some(r => r.outcome === 'passed')).sort((a, b) => b.length - a.length).slice(0, 6)
+  return [h('div', { class: 'top split' }, h('div', {}, h('h1', {}, points.length ? `Memory ${sum >= 0 ? 'saved' : 'cost'} ${show(Math.abs(sum))}${unit && ' ' + unit}` : 'Nothing to compare yet'), h('p', {}, points.length ? `Over ${count(points.length, 'run')}, against the usual run of the same task without memory. ${worse ? `${count(worse, 'run')} cost more, and ${worse === 1 ? 'is' : 'are'} counted.` : 'No run cost more.'}` : 'A comparison appears when the same task has passed both with and without memory.')), pick(Object.entries(MEASURES).map(([k, [t]]) => [k, t]), measure, k => { measure = k; draw() }, 'Measure')),
+    points.length > 1 && chart(points, show),
+    pairs.length > 0 && part('Task by task', h('p', { class: 'legend soft' }, h('i', { class: 'without' }), 'Without memory', h('i', { class: 'with' }), 'With memory', h('span', {}, 'Middle value of the runs that passed')), h('div', { class: 'wide' }, h('table', { class: 'pairs' }, h('thead', {}, h('tr', {}, ['Task', 'Difference', 'Without', 'With', 'Runs'].map((t, i) => h('th', { class: i > 1 ? 'n' : '' }, t)))), h('tbody', {}, pairs.slice(0, 15).map(p => { const [a, b] = p[measure], l = Math.min(a, b) / max * 100, w = Math.abs(a - b) / max * 100; return h('tr', {}, h('td', {}, h('a', { href: to(p) }, p.task)), h('td', { class: 'span', 'aria-hidden': 'true' }, h('div', {}, h('u', { style: `left:${l}%;width:${w}%` }), h('i', { class: 'without', style: `left:${a / max * 100}%` }), h('i', { class: 'with', style: `left:${b / max * 100}%` }))), h('td', { class: 'n' }, show(a)), h('td', { class: 'n' }, show(b)), h('td', { class: 'n soft' }, `${p.withoutRuns} and ${p.withRuns}`)) }))))),
+    h('div', { class: 'two' }, part('Done again, never proved', again.length ? [h('p', { class: 'soft' }, 'Your agent repeats these tasks, but no check ever passed at the end. Add a test, and the way can be kept.'), h('ul', { class: 'list' }, again.map(g => h('li', {}, h('a', { href: toRun(g[0]) }, g[0].task), h('small', {}, `${count(g.length, 'time')}, ${count(g.reduce((n, r) => n + r.calls, 0), 'call')} spent`))))] : h('p', { class: 'soft' }, 'None. Every task that came back has been proved at least once.')),
+      part('Held back for comparison', h('p', { class: 'soft' }, 'Some matches are kept from the agent on purpose. They show how the task goes without help, so the savings stay honest.'), pick([[0, 'None'], [0.1, '10%'], [0.2, '20%'], [0.3, '30%']], S.holdout, k => act(() => api('/api/holdout', { share: k })), 'Share of matches held back'))),
+    part('Benchmarks', benchBox())]
 }
 function benchBox() {
-  const b = S.bench, pc = x => `${x > 0 ? '+' : '−'}${Math.abs(Math.round(x * 100))}%`, rows = []
-  if (b.retrieval) rows.push(['Finding the right run (Proced-Mem, MAP, 1 is perfect)', b.retrieval.map.Sikka.toFixed(3), b.retrieval.map['Baseline: task, state and action text'].toFixed(3), '0.959'])
-  for (const a of b.agent) rows.push([`Tool calls to fix three bugs (${a.model.replace('claude-', '')}, ${a.runs} runs each)`, a.calls.with.toFixed(1), a.calls.without.toFixed(1), '3 and 5, on Codex'], [`Turns, same runs (${a.turns.p < 0.01 ? 'a clear difference' : 'could be chance'})`, `${a.turns.with.toFixed(1)} (${pc(a.turns.change)})`, a.turns.without.toFixed(1), '13 and 16'], ['Passed, same runs', `${a.passed.with} of ${a.runs}`, `${a.passed.without} of ${a.runs}`, '125 of 125'])
-  return rows.length ? [h('p', { class: 'small' }, 'Measured with Sikka on this machine. These are real results, also when the rest of the page shows sample data.'), h('div', { class: 'wide' }, h('table', {}, h('tr', {}, ['Test', 'With Sikka', 'Without', 'Memorable reports'].map(t => h('th', {}, t))), rows.map(r => h('tr', {}, r.map(c => h('td', {}, c)))))), h('p', { class: 'soft small' }, 'Do not compare the last column directly: Memorable used another judge, other models and its own bug task, which is not public. docs/BENCHMARKS.md lists every round, including the first one.')] : h('p', {}, 'No benchmark has been run. See the bench folder.')
+  const b = S.bench, pc = x => `${Math.abs(Math.round(x * 100))}% ${x > 0 ? 'more' : 'fewer'}`, rows = []
+  if (b.retrieval) rows.push(['Finding the right run, Proced-Mem score out of 1', b.retrieval.map['Baseline: task, state and action text'].toFixed(3), b.retrieval.map.Sikka.toFixed(3), '', '0.959, from 0.795'])
+  for (const a of b.agent) rows.push([`Turns to fix three bugs, ${a.model.replace('claude-', '')}, ${a.runs} runs each`, a.turns.without.toFixed(1), a.turns.with.toFixed(1), `${pc(a.turns.change)}${a.turns.p < 0.01 ? '' : ', could be chance'}`, '13, from 16'])
+  return rows.length ? [h('p', { class: 'soft' }, 'Real results, measured with Sikka on this machine, also when the rest of the page shows sample data.'), h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, ['Test', 'Without', 'With Sikka', 'Change', 'Memorable reports'].map((t, i) => h('th', { class: i === 1 || i === 2 ? 'n' : '' }, t)))), h('tbody', {}, rows.map(r => h('tr', {}, r.map((c, i) => h('td', { class: i === 1 || i === 2 ? 'n' : '' }, c))))))), h('p', { class: 'soft' }, 'Do not compare the last column directly. Memorable used another judge, other models and its own bug task, which is not public. docs/BENCHMARKS.md lists every round, including the first one.')] : h('p', { class: 'soft' }, 'No benchmark has been run. See the bench folder.')
 }
-async function procedure(id) {
-  const p = S.procedures.find(p => p.id === id)
-  if (!p) return [top('This procedure no longer exists'), h('a', { href: '#/procedures' }, 'See all procedures')]
-  const run = await api('/api/run', { id: p.sourceRun }).catch(() => ({ steps: p.kept })), later = S.runs.filter(r => r.recalled_id === id), others = S.procedures.filter(q => q.id !== id && q.taskKey === p.taskKey && q.project === p.project), cut = run.steps.filter(s => !s.kept).length
-  const box = h('dialog', {}, h('h2', {}, 'Remove this procedure?'), h('p', {}, 'Your agent will no longer get it. The runs stay in the list. This cannot be undone.'), h('div', { class: 'row' }, h('button', { class: 'main', onclick: async () => { await api('/api/remove', { id }); box.close(); location.hash = '#/procedures'; await refresh() } }, 'Remove'), h('button', { onclick: () => box.close() }, 'Keep')))
-  const clean = run.steps.filter(s => s.ok === true).length, stat = (n, t) => h('div', {}, h('dd', {}, n), h('dt', {}, t))
-  const reach = [['Exact', p.writes.length + p.needs.length ? `${count(p.writes.length + p.needs.length, 'file name')} and the proving command` : 'The proving command'], ['Words', 'The words in its title'], ['Meaning', p.hasMeaning ? 'Yes' : 'Not yet. Run “sikka model”.']]
-  return [top(p.title, `The first run took ${count(run.steps.length, 'call')}. ${cut ? `${count(cut, 'call')} did not matter.` : 'Every call mattered.'}`),
-    h('dl', { class: 'stats' }, stat(p.recalled, 'times handed over'), stat(p.recalled ? `${p.passes} of ${p.recalled}` : 'None yet', 'later runs passed'), stat(`${clean} of ${run.steps.length}`, 'calls worked'), stat(p.kept.length, 'steps kept')),
-    h('div', { class: 'two' }, sheet('The way', trailBox(run)), h('div', {},
-      sheet('What it knows', h('dl', { class: 'facts' }, h('dt', {}, 'State'), h('dd', {}, tag(status(p)), h('div', { class: 'small' }, p.retired || (p.proof === 'strong' ? 'Admitted: a check passed after the change.' : p.proven ? 'Admitted: the proof was weak, but it has worked again since.' : 'Waiting: the proof is weak and it has worked only once.')), p.missing.length > 0 && h('div', { class: 'small' }, `No longer exists: ${p.missing.join(', ')}`)), h('dt', {}, 'Changes'), h('dd', {}, p.writes.length ? p.writes.map(f => h('div', {}, cmd(f))) : 'No files'), h('dt', {}, 'Needs first'), h('dd', {}, p.needs.length ? p.needs.map(f => h('div', {}, cmd(f))) : 'Nothing'), h('dt', {}, 'Proof'), h('dd', {}, cmd(p.verify), p.proofNote && h('div', { class: 'small' }, p.proofNote)), h('dt', {}, 'Project'), h('dd', {}, nice(p.project)), h('dt', {}, 'Learned'), h('dd', {}, date(p.created)))),
-      sheet('How a task can find it', h('dl', { class: 'facts' }, reach.flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)]))),
-      sheet('What the agent gets', h('p', { class: 'soft small' }, `About ${p.tokens} tokens.`), h('pre', {}, p.text)),
-      sheet('Later runs with it', later.length ? h('ul', { class: 'list' }, later.map(r => h('li', {}, h('a', { href: `#/runs/${encodeURIComponent(r.id)}` }, r.task), h('div', { class: 'soft small' }, `${r.arm === 'held back' ? 'Held back for comparison' : 'Handed over'}. ${{ passed: 'Passed', failed: 'Failed', unknown: 'No proof' }[r.outcome]}. ${count(r.calls, 'call')}.`)))) : h('p', {}, 'It has not been used yet.')),
-      others.length > 0 && sheet('Other ways to do the same task', h('p', { class: 'soft small' }, 'Only the most trusted way is handed over.'), h('ul', { class: 'list' }, others.map(q => h('li', {}, link(q), ' ', tag(status(q)), h('div', { class: 'soft small' }, `${count(q.kept.length, 'step')}. ${q.passes} passed, ${q.fails} failed.`))))),
-      h('button', { onclick: () => box.showModal() }, 'Remove this procedure'), box))]
+
+/* ---------- Library and runs ---------- */
+let filter = { lib: 'all', run: 'all', text: '' }
+function libraryPage() {
+  const kinds = { all: ['All', () => true], ready: ['Ready', p => ['good'].includes(status(p)[0])], weak: ['Weak proof', p => status(p)[0] === 'weak'], off: ['Not in use', p => ['bad', 'off'].includes(status(p)[0])] }, body = h('tbody'), bar = h('div'), none = h('p', { class: 'soft' })
+  const drawRows = () => {
+    const q = filter.text.toLowerCase(), all = mine(S.procedures), hits = all.filter(kinds[filter.lib][1]).filter(p => (p.title + ' ' + p.writes.join(' ') + ' ' + p.verify).toLowerCase().includes(q))
+    bar.replaceChildren(pick(Object.entries(kinds).map(([k, [t, f]]) => [k, `${t} ${all.filter(f).length}`]), filter.lib, k => { filter.lib = k; drawRows() }, 'State'))
+    body.replaceChildren(...hits.slice(0, 200).map(p => h('tr', {}, h('td', {}, link(p), h('small', {}, `${nice(p.project)}, ${areaOf(p)}`)), h('td', {}, tag(status(p))), h('td', {}, cmd(p.verify)), h('td', { class: 'n' }, p.kept.length), h('td', { class: 'n' }, p.recalled ? `${p.passes} of ${p.recalled}` : ''), h('td', { class: 'n soft' }, ago(p.updated)))))
+    none.textContent = hits.length ? hits.length > 200 ? 'The newest 200 are shown. Search to find the others.' : '' : 'No procedure matches. Try a file name, or fewer words.'
+  }
+  drawRows()
+  return [top('Library', 'Each one is a way that worked, with the command that proved it.'), h('div', { class: 'tools' }, h('input', { type: 'search', 'aria-label': 'Search by task, file or command', placeholder: 'Search by task, file or command', value: filter.text, oninput: e => { filter.text = e.target.value; drawRows() } }), bar), h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Task'), h('th', {}, 'State'), h('th', {}, 'Proof'), h('th', { class: 'n' }, 'Steps'), h('th', { class: 'n' }, 'Passed again'), h('th', { class: 'n' }, 'Last used'))), body)), none]
+}
+function runsPage() {
+  const kinds = { all: ['All', () => true], memory: ['Used memory', r => r.arm === 'memory' || r.arm === 'plan'], passed: ['Passed', r => r.outcome === 'passed'], failed: ['Failed', r => r.outcome === 'failed'], unknown: ['No proof', r => r.outcome === 'unknown'] }, body = h('tbody'), bar = h('div'), all = mine(S.runs)
+  const drawRows = () => {
+    bar.replaceChildren(pick(Object.entries(kinds).map(([k, [t, f]]) => [k, `${t} ${all.filter(f).length}`]), filter.run, k => { filter.run = k; drawRows() }, 'Result'))
+    body.replaceChildren(...all.filter(kinds[filter.run][1]).slice(0, 300).map(r => { const s = r.saved?.calls; return h('tr', {}, h('td', {}, h('a', { href: toRun(r) }, r.task), h('small', {}, r.refused ? `Not stored. ${r.refused}` : nice(r.project))), h('td', {}, tag(RESULT[r.outcome])), h('td', {}, r.arm && h('span', { class: r.arm === 'held back' ? 'soft' : 'glow' }, GIVEN[r.arm])), h('td', { class: 'n' }, r.calls), h('td', { class: 'n' + (s < 0 ? ' bad' : '') }, s ? `${Math.abs(Math.round(s * 10) / 10)} ${s > 0 ? 'fewer' : 'more'}` : ''), h('td', { class: 'n' }, r.tokens ? MEASURES.tokens[1](r.tokens) : ''), h('td', { class: 'n' }, r.cost !== null ? '$' + r.cost.toFixed(2) : ''), h('td', { class: 'n soft' }, ago(r.ended))) }))
+  }
+  drawRows()
+  return [top('Runs', 'Every recorded task, also those that were not worth keeping.', all.length > 300 && ' The newest 300 are listed.'), h('div', { class: 'tools' }, bar), h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Task'), h('th', {}, 'Result'), h('th', {}, 'Memory'), h('th', { class: 'n' }, 'Calls'), h('th', { class: 'n' }, 'Against usual'), h('th', { class: 'n' }, 'Tokens'), h('th', { class: 'n' }, 'Cost'), h('th', { class: 'n' }, 'When'))), body))]
 }
 async function runPage(id) {
   const r = await api('/api/run', { id }), p = S.procedures.find(p => p.id === r.procedure_id), from = S.procedures.find(p => p.id === r.recalled_id)
-  return [top(r.task, r.refused ? `Not stored. ${r.refused}` : 'This run was stored.'), h('div', { class: 'two' }, sheet('What happened', trailBox(r)), sheet('Details', h('dl', { class: 'facts' }, [['Result', { passed: 'Passed', failed: 'Failed', unknown: 'No proof' }[r.outcome]], ['Stored as', p ? link(p) : 'Not stored'], ['Memory', from ? [r.arm === 'held back' ? 'Held back: ' : 'Given: ', link(from), h('div', { class: 'soft small' }, r.recall_reason)] : 'No match'], ['Tool calls', r.calls], ['Tokens', r.tokens?.toLocaleString() ?? 'Unknown'], ['Cost', r.cost !== null ? '$' + r.cost.toFixed(3) : 'Unknown'], ['Model', r.model || 'Unknown'], ['Project', nice(r.project)], ['Date', date(r.ended)]].flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, ...(Array.isArray(b) ? b : [b instanceof Node ? b : String(b)]))]))))]
+  return [h('a', { class: 'back', href: '#/runs' }, 'All runs'), top(r.task, r.refused ? `Not stored. ${r.refused}` : 'The way this run found was stored.'), h('div', { class: 'two wideleft' }, replay(r), h('div', {}, facts([['Result', tag(RESULT[r.outcome])], ['Stored as', p ? link(p) : 'Not stored'], ['Memory', from ? [r.arm === 'held back' ? 'Held back: ' : 'Used: ', link(from), h('p', { class: 'soft' }, r.recall_reason)] : 'No match'], ['Tool calls', String(r.calls)], r.tokens && ['Tokens', r.tokens.toLocaleString()], r.cost !== null && ['Cost', '$' + r.cost.toFixed(3)], r.started && ['Time', `${Math.max(1, Math.round((r.ended - r.started) / 6e4))} min`], ['Model', r.model || 'Not known'], ['Project', nice(r.project)], ['Date', date(r.ended)]])))]
 }
-function recallView(r) {
-  const meter = (name, v, mark) => h('div', { class: 'meter' }, `${name} ${v.toFixed(2)}`, h('span', {}, h('i', { style: `width:${Math.max(0, Math.min(1, v)) * 100}%` }), mark && h('u', { style: `left:${mark * 100}%`, title: `Needed: ${mark}` })))
-  return [sheet(r.use ? 'The agent gets this' : 'The agent gets nothing', r.use ? h('pre', {}, r.text) : h('p', {}, 'No stored way is close enough. Staying silent is better than sending the agent the wrong way.'), h('p', { class: 'soft small' }, `Compared with ${count(r.searched, 'procedure')} in ${Math.round(r.ms)} ms.${r.meaningUsed ? '' : ' The meaning model is not installed, so only words were compared. Run “sikka model”.'}`)),
-    r.hits.length > 0 && sheet('How each one scored', h('p', { class: 'soft small' }, 'The upright mark shows the score needed to hand it over.'), r.hits.slice(0, 10).map(x => h('div', { class: 'hit' }, h('div', { class: 'row' }, h('h3', {}, link(x)), tag({ use: ['good', x.id === r.use ? 'Chosen' : 'Close enough'], suggest: ['', 'Related'], skip: ['bad', 'Blocked'] }[x.decision])), h('div', { class: 'meters' }, h('div', { class: 'meter' }, 'Exact name', h('div', {}, x.exact ? cmd(x.exact) : 'None')), meter('Words', x.lexical, S.rules.lexicalUse), meter('Meaning', x.semantic, S.rules.semanticWithWord)), h('div', { class: 'small' }, x.reason)))) ].filter(Boolean)
-}
-function planView(c) {
-  return [sheet(c.steps.length ? 'The plan' : 'No plan', c.steps.length ? h('ol', {}, c.steps.map(s => h('li', {}, link(s), s.bridge && h('div', { class: 'small' }, 'You did not ask for this. A later step needs ', cmd(s.makes), '.'), h('div', { class: 'soft small' }, 'Proved by ', cmd(s.verify))))) : h('p', {}, 'No part of this task is in memory.'), c.gaps.map(g => h('p', {}, h('strong', {}, 'Not in memory: '), g))), c.steps.length > 0 && sheet('The agent gets this', h('pre', {}, c.text))].filter(Boolean)
+async function procedurePage(id) {
+  const p = S.procedures.find(p => p.id === id)
+  if (!p) return [top('This procedure no longer exists', 'It was removed, or its task was recorded again in a better way.'), h('a', { class: 'button', href: '#/procedures' }, 'Open the library')]
+  const run = await api('/api/run', { id: p.sourceRun }).catch(() => ({ steps: p.kept })), later = S.runs.filter(r => r.recalled_id === id), others = S.procedures.filter(q => q.id !== id && q.taskKey === p.taskKey && q.project === p.project), clean = run.steps.filter(s => s.ok === true).length, cut = run.steps.filter(s => !s.kept).length
+  const stat = (n, t) => h('div', {}, h('dt', {}, t), h('dd', {}, n)), file = (p.skill.match(/^name: (.+)$/m) || [])[1] || 'procedure'
+  const box = h('dialog', { class: 'ask-first' }, h('h2', {}, 'Remove this procedure?'), h('p', {}, 'Your agent will no longer get it. The runs stay in the list. This cannot be undone.'), h('div', { class: 'row' }, h('button', { class: 'danger', onclick: async () => { try { await api('/api/remove', { id }); box.close(); toast('Removed'); location.hash = '#/procedures'; await refresh() } catch (e) { toast(e.message) } } }, 'Remove'), h('button', { onclick: () => box.close() }, 'Keep')))
+  const save = () => { const a = h('a', { href: URL.createObjectURL(new Blob([p.skill], { type: 'text/markdown' })), download: 'SKILL.md' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast(`Saved. Put it in .claude/skills/${file}/SKILL.md`) }
+  const versus = h('div'), against = q => versus.replaceChildren(others.length > 1 ? pick(others.map((o, i) => [o.id, `Way ${i + 2}`]), q.id, k => against(others.find(o => o.id === k)), 'Compare with') : '', compare(p, q))
+  if (others.length) against(others[0])
+  return [h('a', { class: 'back', href: '#/procedures' }, 'Library'), h('div', { class: 'top split' }, h('div', {}, h('div', { class: 'row' }, tag(status(p)), h('span', { class: 'soft' }, `${nice(p.project)}, ${areaOf(p)}`)), h('h1', {}, p.title)), h('div', { class: 'row' }, marks(p), h('button', { onclick: save }, 'Export as skill'), h('button', { onclick: () => { chosen = id; answer = null; location.hash = '#/' } }, 'Show on map'), h('button', { onclick: () => box.showModal() }, 'Remove'))),
+    h('dl', { class: 'stats' }, stat(p.recalled, 'Handed over'), stat(p.recalled ? `${p.passes} of ${p.recalled}` : 'None yet', 'Passed again'), stat(`${clean} of ${run.steps.length}`, 'Calls that worked'), stat(cut, 'Calls cut'), stat(p.tokens, 'Tokens to hand over')),
+    h('div', { class: 'two wideleft' }, h('div', {}, part('How it was done', replay(run)), others.length > 0 && part('Compared with another way', h('p', { class: 'soft' }, 'Only one way is handed over: a pinned one first, then the most trusted, then the shortest.'), versus)),
+      h('div', {}, part('Your agent gets this', h('pre', { class: 'lit' }, p.text), h('button', { onclick: () => copy(p.text) }, 'Copy')),
+        part('Why it was kept', h('p', {}, p.retired || (p.proof === 'strong' ? 'A check passed after the change.' : p.proven ? 'The proof was weak, but it has worked again since.' : 'It is waiting. The proof is weak, and it has worked only once.')), p.proofNote && h('p', { class: 'soft' }, p.proofNote), facts([['Proof', cmd(p.verify)], ['Changes', p.writes.length ? p.writes.map(f => h('div', {}, cmd(f), p.missing.includes(f) && h('small', { class: 'bad' }, 'missing'))) : 'No files'], ['Needs first', p.needs.length ? p.needs.map(f => h('div', {}, cmd(f))) : 'Nothing'], ['Learned', date(p.created)]])),
+        part('How a task can find it', facts([['Name', `By ${count(new Set([...p.writes, ...p.needs]).size, 'file name')} or the proving command`], ['Words', 'By the words in its title'], ['Meaning', p.hasMeaning ? 'By similar meaning, with at least one shared word' : 'Not yet. Run “sikka model”.']])),
+        part('Later runs', later.length ? h('ul', { class: 'list' }, later.slice(0, 10).map(r => h('li', {}, h('a', { href: toRun(r) }, `${RESULT[r.outcome][1]} in ${count(r.calls, 'call')}`), h('small', {}, `${r.arm === 'held back' ? 'Memory held back' : 'Used memory'}, ${ago(r.ended)}`)))) : h('p', { class: 'soft' }, 'It has not been used yet.')))), box]
 }
 
+/* ---------- Connect and guide ---------- */
+function connectPage() {
+  const text = { on: 'Learns from finished tasks, and hands them back.', 'read-only': 'Hands back what it knows, but learns nothing new.', off: 'Neither learns nor recalls. Stored data is kept.' }, seen = [...Map.groupBy(S.runs, r => r.harness)].map(([n, rs]) => [n, `${count(rs.length, 'run')}, last ${ago(rs[0].ended)}`])
+  const row = (title, state, about, code) => h('section', { class: 'agent' }, h('div', {}, h('h2', {}, title), state, h('p', { class: 'soft' }, about)), copyBox(code))
+  return [top('Connect', 'Any agent that can run a command or send JSON can use this memory. There is no account and no key.'), h('div', { class: 'two wideleft' }, h('div', {},
+    row('Claude Code', tag(S.hooks ? ['good', 'Connected'] : ['weak', 'Not connected']), 'Records each finished task, and recalls before each prompt. To disconnect, run “sikka hooks --remove”.', 'sikka start'),
+    row('Codex, Cursor, OpenCode, Devin', null, 'Adds instructions to the project. The agent then runs the commands itself.', 'sikka agents-md >> AGENTS.md'),
+    row('Any app with MCP', null, 'Five tools, all read-only.', 'claude mcp add sikka -- sikka mcp'),
+    row('Your own agent', null, 'Send one finished run while the dashboard is open.', `curl ${location.origin}/v1/ingest \\\n  -H 'content-type: application/json' -d '{\n  "session_id": "run-1",\n  "task_description": "Rotate the TLS certificate",\n  "cwd": "/path/to/project",\n  "tool_calls": [{"name": "shell",\n    "input": {"command": "certbot renew"},\n    "result": {"ok": true}}]}'`)),
+    h('div', {}, part('Memory', pick([['on', 'Learn and recall'], ['read-only', 'Recall only'], ['off', 'Off']], S.consent, k => act(() => api('/api/consent', { consent: k })), 'Memory'), h('p', { class: 'soft' }, text[S.consent])),
+      part('Agents seen', seen.length ? facts(seen) : h('p', { class: 'soft' }, 'None yet.')),
+      part('What is stored', h('p', {}, 'The first line of the task, tool names, file paths, commands, and whether each call worked.'), h('p', {}, 'File contents, command output and the conversation are never stored. Nothing is sent anywhere.'), facts([['Stored in', cmd(S.home)]]))))]
+}
+function howPage() {
+  const li = (t, ...k) => h('li', {}, h('h2', {}, t), k.map(x => h('p', {}, x))), ref = (t, u, d) => h('li', {}, h('a', { href: u, rel: 'noreferrer', target: '_blank' }, t), h('small', {}, d))
+  return [top('How it works', 'Agents forget how they did things, so they search for the same files and make the same mistakes. Sikka keeps the way that worked.'), h('div', { class: 'two wideleft' }, h('ol', { class: 'stages' },
+    li('Record', 'When a turn ends, Sikka reads the tool calls from the session file. It keeps the tool, the file or command, and whether it worked.'), li('Clean', 'Passwords, keys, email addresses and your home folder name are removed before anything is saved.'), li('Cut the dead ends', 'Fixed rules remove failed calls, searches, repeats, and everything after the final proof. No AI model is used, so the same run always gives the same result.'), li('Ask for proof', 'A run is kept only if something changed and a command then succeeded. A test or build is strong proof. Anything else must work a second time.'), li('Match', 'A new task is compared by exact name, by shared words and by meaning. Meaning alone is never enough, because “fix the auth test” and “fix the payment test” look alike to a model.'), li('Hand over, or stay silent', 'The agent gets at most one procedure, marked as reference data. If nothing is close enough, it gets nothing.'), li('Learn from the result', `After ${S.rules.minUses} later runs, a procedure that failed more than it passed is retired.`), li('Compare honestly', `${Math.round(S.holdout * 100)}% of matches are held back on purpose, to show how the task goes without help.`)),
+    h('div', {}, part('Reading the map', h('p', {}, 'Each point is one procedure. Points in the same folder form an area, and a road joins two that touch the same file. The ground is higher where more work was proved.'), h('p', {}, 'When you ask for a task, an amber road leads to what your agent would get. Dotted lines lead to places that were compared but not chosen.')),
+      part('Limits in use', facts([['Shared words', String(S.rules.lexicalUse)], ['Meaning, with a shared word', String(S.rules.semanticWithWord)], ['Runs before retiring', String(S.rules.minUses)]])),
+      part('Where the ideas come from', h('ul', { class: 'list' }, ref('Memorable', 'https://www.memorable.sh/whitepaper', 'The product that inspired this one. Sikka is separate and not connected to it.'), ref('Agent Workflow Memory', 'https://arxiv.org/abs/2409.07429', 'Rules can extract workflows as well as a model.'), ref('Reciprocal Rank Fusion', 'https://research.google/pubs/pub36196/', 'How the three rankings are combined.'), ref('Memory management in LLM agents', 'https://arxiv.org/abs/2505.16067', 'Storing everything hurts.'), ref('More Skills, Worse Agents?', 'https://arxiv.org/abs/2605.24050', 'Silence is a valid answer.'), ref('MINJA', 'https://arxiv.org/abs/2503.03704', 'Memory can be attacked, so it is treated as data.')))))]
+}
+
+/* ---------- Find anything ---------- */
+function openMenu() {
+  const menu = $('#menu'); if (menu.open) return menu.close()
+  const list = h('ul', { id: 'found', role: 'listbox', 'aria-label': 'Results' }); let rows = [], at = 0
+  const go = r => { menu.close(); if (r) r.run() }, mark = () => [...list.children].forEach((e, i) => { e.setAttribute('aria-selected', String(i === at)); if (i === at) { e.scrollIntoView({ block: 'nearest' }); box.setAttribute('aria-activedescendant', e.id) } })
+  const search = () => {
+    const q = box.value.trim().toLowerCase(), has = t => q.split(/\s+/).every(w => t.toLowerCase().includes(w)), move = href => () => { location.hash = href }
+    rows = [q && ['Ask memory', box.value.trim(), () => { asked.plan = false; const t = box.value.trim(); location.hash = '#/'; draw().then(() => { stage.drawMode(); stage.box.value = t; ask() }) }],
+      ...PAGES.filter(([, t]) => has(t)).map(([k, t]) => ['Page', t, move('#/' + k)]),
+      ...mine(S.procedures).filter(p => has(p.title + ' ' + p.writes.join(' ') + ' ' + p.verify)).slice(0, q ? 12 : 5).map(p => ['Procedure', p.title, move(to(p))]),
+      ...(q ? mine(S.runs).filter(r => has(r.task)).slice(0, 6).map(r => ['Run', `${r.task}, ${ago(r.ended)}`, move(toRun(r))]) : []),
+      ...projects().filter(n => n !== project && has('project ' + nice(n))).map(n => ['Project', nice(n), () => setProject(n)])].filter(Boolean).map(([kind, title, run]) => ({ kind, title, run }))
+    at = 0; list.replaceChildren(...rows.map((r, i) => h('li', { role: 'option', id: 'found-' + i, onclick: () => go(r), onpointermove: () => { if (at !== i) { at = i; mark() } } }, h('span', {}, r.title), h('small', {}, r.kind)))); mark()
+  }
+  const box = h('input', { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'found', 'aria-label': 'Find a procedure, run, file or page', placeholder: 'Find a procedure, run, file or page', autocomplete: 'off', oninput: () => search(), onkeydown: e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % Math.max(1, rows.length); mark() } else if (e.key === 'Enter') { e.preventDefault(); go(rows[at]) } } })
+  menu.replaceChildren(box, list); search(); menu.showModal(); box.focus()
+}
+
+/* ---------- Shell ---------- */
+const views = { '': () => mapPage(), procedures: id => id ? procedurePage(id) : libraryPage(), runs: id => id ? runPage(id) : runsPage(), savings: savingsPage, connect: connectPage, how: howPage }
+const projects = () => [...new Set(S.runs.map(r => r.project))].sort()
+const where = () => { const [page, id] = location.hash.slice(2).split('/'); return [views[page] ? page : '', id && decodeURIComponent(id)] }
+let turn = 0
 async function draw() {
-  const [page, id] = location.hash.slice(2).split('/'), key = views[page] ? page : '', tab = key === 'procedures' ? '' : key
-  $('nav').replaceChildren(...PAGES.map(([k, t]) => h('a', { href: '#/' + k, 'aria-current': k === tab ? 'page' : null }, t)))
-  try { const kids = await views[key](id && decodeURIComponent(id)); $('main').replaceChildren(...kids.flat().filter(Boolean)) } catch (e) { $('main').replaceChildren(top('This page could not be shown', e.message)) }
-  document.title = (PAGES.find(p => p[0] === tab)[1]) + ' | Sikka'
+  const [page, id] = where(), mineTurn = ++turn
+  $('nav').replaceChildren(...PAGES.map(([k, t]) => h('a', { href: '#/' + k, 'aria-current': k === page ? 'page' : null }, t)))
+  document.title = `${PAGES.find(p => p[0] === page)[1]} | Sikka`
+  let kids; try { kids = await views[page](id) } catch (e) { kids = [top('This page could not be shown', e.message)] }
+  if (mineTurn !== turn) return // a newer page was opened while this one was loading
+  document.body.classList.toggle('on-map', kids[0] === stage?.el)
+  if (kids[0] !== stage?.el || !stage.el.isConnected) $('main').replaceChildren(...kids.flat().filter(Boolean))
 }
+function setProject(n) { project = n; $('#project').value = n; if (stage) close(); draw() }
 async function refresh() {
-  S = await api('/api/state'); $('#sample').hidden = !S.sample
-  const names = [...new Set(S.runs.map(r => r.project))].sort(); if (!names.includes(project)) project = ''
-  $('#project').replaceChildren(h('option', { value: '' }, 'All'), ...names.map(n => h('option', { value: n, selected: n === project }, nice(n))))
-  await draw()
+  const before = S; S = await api('/api/state')
+  if (!projects().includes(project)) project = ''
+  $('#project').replaceChildren(h('option', { value: '' }, 'All projects'), ...projects().map(n => h('option', { value: n, selected: n === project }, nice(n))))
+  if (before) { const known = new Set(before.procedures.map(p => p.id)), fresh = S.procedures.filter(p => !known.has(p.id)); if (fresh.length) toast(fresh.length === 1 ? `Learned: ${fresh[0].title}` : `Learned ${count(fresh.length, 'procedure')}`, fresh.length === 1 ? to(fresh[0]) : '#/procedures') }
+  const y = scrollY; await draw(); scrollTo(0, y)
 }
-$('#project').addEventListener('change', e => { project = e.target.value; asked = { task: asked.task, out: null, route: [] }; draw() })
-addEventListener('hashchange', async () => { await draw(); scrollTo(0, 0); $('main').focus() })
-refresh().catch(e => $('main').replaceChildren(top('The dashboard lost its server', 'Start it again with “sikka dash”. ' + e.message)))
+const live = ok => { const el = $('#live'), t = !ok ? 'Server stopped' : S?.sample ? 'Sample data' : 'Live'; if (el.textContent !== t) { el.textContent = t; el.className = !ok ? 'bad' : S?.sample ? 'sample' : ''; el.title = !ok ? 'Start it again with “sikka dash”.' : S?.sample ? 'These runs are invented. Only the benchmark table is real.' : 'New runs appear here on their own.' } }
+async function watch() {
+  try { if (!document.hidden) { const { version } = await api('/api/version'); live(true); const typing = $('main').contains(document.activeElement) && document.activeElement.matches('input[type=search]'); if (version !== S.version && !playing && !typing && !document.querySelector('main dialog[open]')) await refresh() } } catch { live(false) }
+  setTimeout(watch, 3000)
+}
+$('#find kbd').textContent = MAC ? '⌘K' : 'Ctrl K'
+$('#find').addEventListener('click', openMenu)
+$('#menu').addEventListener('click', e => { if (e.target === $('#menu')) $('#menu').close() })
+$('#project').addEventListener('change', e => setProject(e.target.value))
+addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (S) openMenu() } else if (e.key === 'Escape' && !$('#menu').open && stage && !stage.right.hidden && stage.el.isConnected) close(); else if (e.key === '/' && !e.target.matches('input, select, textarea') && stage?.el.isConnected) { e.preventDefault(); stage.box.focus() } })
+addEventListener('hashchange', async () => { clearInterval(playing); playing = null; await draw(); scrollTo(0, 0); $('main').focus({ preventScroll: true }) })
+addEventListener('resize', () => stage && pad())
+refresh().then(() => { live(true); setTimeout(watch, 3000) }, e => $('main').replaceChildren(top('The dashboard lost its server', 'Start it again with “sikka dash”. ' + e.message)))

@@ -11,9 +11,19 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "site": "node site/build.mjs"
   },
-  "optionalDependencies": {
+  "files": [
+    "bin",
+    "src",
+    "web",
+    "bench/results/*.json",
+    "!bench/results/judge-*",
+    "docs",
+    "README.md"
+  ],
+  "devDependencies": {
     "@huggingface/transformers": "^4.3.2"
   }
 }

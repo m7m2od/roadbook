@@ -12,7 +12,8 @@ Needs Node 24 or newer.
 npm install
 npm link            # makes the "sikka" command available
 sikka demo          # look around with invented sample data
-sikka start         # turn learning on, get the model (about 23 MB), add the Claude Code hooks
+sikka start         # turn learning on, add the Claude Code hooks
+sikka model         # optional: also match by meaning (about 500 MB, stays on this machine)
 sikka backfill      # learn from old Claude Code sessions of this project
 sikka dash          # http://127.0.0.1:4747
 ```
@@ -31,6 +32,14 @@ sikka dash          # http://127.0.0.1:4747
 - Nothing is learned before `sikka enable` or `sikka start`.
 - Stored: the first line of the task, tool names, file paths, commands, and whether each call worked. Not stored: file contents, output, conversation.
 - Keys, passwords, email addresses and the home folder name are removed first. This uses patterns, so an unusual secret typed into a command can get through.
-- The only download is the model, from huggingface.co. The server listens on this machine only.
+- Only `sikka model` downloads anything: an engine from npm and a model from huggingface.co. The server listens on this machine only.
+
+## Remove it
+
+`sikka hooks --remove`, then `npm uninstall -g sikka`. Your data stays in `~/.sikka` until you delete that folder.
+
+## Landing page
+
+`SITE_URL=https://your-address npm run site` builds a static page into `dist/`. It includes the package itself, so the install command on the page works without a registry. The npm name `sikka` belongs to another project: do not tell people to run `npm install sikka`.
 
 Design and sources: [docs/DESIGN.md](docs/DESIGN.md). Measured results: [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Tests: `npm test`.

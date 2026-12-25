@@ -91,3 +91,9 @@ test('MCP answers the old and the new protocol, read-only', async () => {
   assert.equal((await m('tools/call', { name: 'sikka_recall', arguments: {} })).error.code, -32602)
   assert.equal(await handle(s, { jsonrpc: '2.0', method: 'notifications/initialized' }), null)
 })
+test('the package holds everything the program needs, and nothing private', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const [{ files }] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json'], { cwd: new URL('..', import.meta.url), encoding: 'utf8', shell: process.platform === 'win32' })), names = files.map(f => f.path)
+  for (const f of ['bin/sikka.js', 'src/server.js', 'web/index.html', 'web/map.js', 'web/fonts/OFL-hostgrotesk.txt', 'bench/results/retrieval.json']) assert.ok(names.includes(f), f)
+  assert.ok(!names.some(f => /\.db|judge-|^test|^dist|^site/.test(f)))
+})

@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0B1220">
 <title>Sikka</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23075E4A'/%3E%3Cpath d='M8 25V17q0-5 5-5h6q5 0 5-5' fill='none' stroke='%23F6C21C' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B1220'/%3E%3Cpath d='M8 25V17q0-5 5-5h6q5 0 5-5' fill='none' stroke='%23FFB547' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/host-grotesk-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -12,10 +14,13 @@
 <header>
   <a class="brand" href="#/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 27V18q0-5 5-5h6q5 0 5-5V5"/></svg>Sikka</a>
   <nav aria-label="Main"></nav>
-  <label class="project">Project <select id="project"></select></label>
+  <button id="find" type="button">Find anything <kbd></kbd></button>
+  <label class="project"><span class="hide">Project</span><select id="project"></select></label>
+  <span id="live" role="status"></span>
 </header>
-<p id="sample" hidden>You are looking at invented sample data. Only the benchmark table on the Results page is real.</p>
-<main id="main" tabindex="-1"><p>Loading…</p></main>
+<main id="main" tabindex="-1"><p class="wait">Loading…</p></main>
+<div id="toasts" role="status"></div>
+<dialog id="menu" aria-label="Find anything"></dialog>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

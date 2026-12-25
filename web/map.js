@@ -1,83 +1,189 @@
-// Two pictures of the memory: which tasks meet at the same files, and the steps of each task as a road.
-export function mapTools(h, count) {
-  const NS = 'http://www.w3.org/2000/svg'
-  const link = (p, cls, ...kids) => { const a = document.createElementNS(NS, 'a'); a.setAttribute('href', `#/procedures/${encodeURIComponent(p.id)}`); a.setAttribute('aria-label', p.title); a.setAttribute('class', cls); a.append(...kids.flat().filter(Boolean)); return a }
-  const short = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t)
-  const last = f => f.split('/').slice(-2).join('/')
+// The night map. Each procedure is a place. Places that touch the same files lie close together,
+// and the ground is higher where there is more proven work. A recall is a lit road.
+const W = 1600, H = 1000, CELL = 10, C = W / CELL + 1, R = H / CELL + 1
+const LIMIT = 400 // shortcut: the newest 400 places are drawn, use a spatial index if people need more
+const INK = '#E9EFF9', SOFT = '#8FA0BC', AMBER = '#FFB547', BAD = '#F0776B'
+const still = matchMedia('(prefers-reduced-motion: reduce)')
+const ease = t => 1 - (1 - t) ** 3, clamp = (v, a, b) => Math.min(b, Math.max(a, v))
+const seed = s => { let n = 2166136261; for (const c of s) n = Math.imul(n ^ c.charCodeAt(0), 16777619); return (n >>> 0) / 4294967295 }
+/** The part of the project a procedure works in: the folder of the files it changed. */
+export const areaOf = p => { const f = p.writes[0] || p.needs[0] || '', d = f.split('/').slice(0, -1).filter(x => !['src', 'app', 'lib', '~', '.', ''].includes(x)); return d.slice(0, 2).join('/') || (f.includes('/') ? f.split('/')[0] : 'general') }
 
-  /** Drag to move, buttons or Ctrl + wheel to zoom. Hovering or focusing a node fades what it does not touch. */
-  function frame(svg, w, ht, tip) {
-    let v = [0, 0, w, ht], from = null
-    const set = () => svg.setAttribute('viewBox', v.join(' ')), zoom = f => { const nw = Math.min(w * 1.5, Math.max(w / 6, v[2] * f)), k = nw / v[2]; v = [v[0] + (v[2] - nw) / 2, v[1] + (v[3] - v[3] * k) / 2, nw, v[3] * k]; set() }
-    svg.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY > 0 ? 1.12 : 0.89) } }, { passive: false })
-    svg.addEventListener('pointerdown', e => { from = [e.clientX, e.clientY, v[0], v[1], false] })
-    svg.addEventListener('pointermove', e => { if (!from) return; const k = v[2] / svg.clientWidth, dx = e.clientX - from[0], dy = e.clientY - from[1]; if (Math.abs(dx) + Math.abs(dy) > 5) { from[4] = true; v[0] = from[2] - dx * k; v[1] = from[3] - dy * k; set() } })
-    svg.addEventListener('click', e => { if (svg.dragged) e.preventDefault() }, true)
-    addEventListener('pointerup', () => { svg.dragged = !!from?.[4]; from = null })
-    set()
-    return h('div', { class: 'mapbox' }, svg, tip, h('div', { class: 'zoom' }, h('button', { 'aria-label': 'Zoom in', onclick: () => zoom(0.8) }, '+'), h('button', { 'aria-label': 'Zoom out', onclick: () => zoom(1.25) }, '−'), h('button', { onclick: () => { v = [0, 0, w, ht]; set() } }, 'Reset')))
-  }
-  const tipFor = () => { const el = h('div', { class: 'tip', role: 'status' }); el.hidden = true; return el }
-  function hover(node, tip, lines, on, off) {
-    const show = () => { tip.replaceChildren(h('strong', {}, lines[0]), h('div', {}, lines[1])); tip.hidden = false; on?.() }, hide = () => { tip.hidden = true; off?.() }
-    for (const [a, b] of [['pointerenter', 'pointerleave'], ['focusin', 'focusout']]) { node.addEventListener(a, show); node.addEventListener(b, hide) }
-  }
+/** calm: for a page that scrolls. The map then ignores the wheel and dragging. */
+export function createMap(canvas, { onPick, onHover, calm = false } = {}) {
+  const g = canvas.getContext('2d')
+  let nodes = [], links = [], areas = [], lines = [], ground = null, at = new Map(), old = new Map()
+  let cam = { x: W / 2, y: H / 2, z: 0.8 }, fly = null, over = null, picked = null, route = null, born = 0, frame = 0, pad = { l: 0, r: 0, t: 0, b: 0 }, size = [0, 0]
 
-  function network(procs, chosen) {
-    const uses = new Map()
-    for (const p of procs) for (const f of new Set([...p.writes, ...p.needs, p.verify])) if (f) uses.set(f, [...(uses.get(f) || []), p.id])
-    const shared = [...uses].filter(([, ids]) => ids.length > 1).sort((a, b) => b[1].length - a[1].length).slice(0, 60)
-    const W = 720, H = 560, nodes = [...procs.map(p => ({ id: p.id, p })), ...shared.map(([f, ids]) => ({ id: 'f:' + f, f, ids }))], at = new Map(nodes.map(n => [n.id, n]))
-    const links = shared.flatMap(([f, ids]) => ids.map(id => [at.get(id), at.get('f:' + f)]))
-    nodes.forEach((n, i) => { const r = 24 * Math.sqrt(i + 1), a = i * 2.4; n.x = W / 2 + r * Math.cos(a); n.y = H / 2 + r * Math.sin(a) })
-    const spread = Math.min(5200, 70000 / nodes.length), reach = nodes.length < 30 ? 105 : 60 // fewer nodes may use more room
-    for (let step = 0; step < 220; step++) {
-      const cool = 1 - step / 220
-      for (const n of nodes) { n.dx = (W / 2 - n.x) * 0.008; n.dy = (H / 2 - n.y) * 0.011 }
-      for (let i = 0; i < nodes.length; i++) for (let j = 0; j < i; j++) { const a = nodes[i], b = nodes[j], x = a.x - b.x || 0.1, y = a.y - b.y || 0.1, d = x * x + y * y, k = Math.min(3, spread / d) / Math.sqrt(d) * 4; a.dx += x * k; a.dy += y * k; b.dx -= x * k; b.dy -= y * k }
-      for (const [a, b] of links) { const x = b.x - a.x, y = b.y - a.y, d = Math.hypot(x, y) || 1, k = (d - reach) / d * 0.06; a.dx += x * k; a.dy += y * k; b.dx -= x * k; b.dy -= y * k }
-      for (const n of nodes) { n.x = Math.min(W - 24, Math.max(24, n.x + n.dx * cool)); n.y = Math.min(H - 24, Math.max(24, n.y + n.dy * cool)) }
+  function layout(procs) {
+    const names = [...new Set(procs.map(p => p.project + '\n' + areaOf(p)))].sort(), group = new Map()
+    // Areas of one project start side by side. A sunflower pattern keeps them apart.
+    const size0 = Map.groupBy(procs, p => p.project + '\n' + areaOf(p)), gap = clamp(3400 / Math.sqrt(procs.length || 1) / 5.5, 26, 92)
+    names.forEach((k, i) => { const r = Math.sqrt((i + 0.5) / names.length), a = i * 2.39996; group.set(k, { x: W / 2 + r * W * 0.4 * Math.cos(a), y: H / 2 + r * H * 0.38 * Math.sin(a), project: k.split('\n')[0], room: gap * (0.75 + 0.62 * Math.sqrt(size0.get(k).length)) }) })
+    // Areas of one project pull together, and no two areas may cover each other.
+    const cs = [...group.values()]
+    for (let s = 0; s < 300; s++) for (let i = 0; i < cs.length; i++) for (let j = 0; j < i; j++) {
+      const a = cs[i], b = cs[j], x = a.x - b.x || 0.1, y = a.y - b.y || 0.1, d = Math.hypot(x, y), need = a.room + b.room, k = d < need ? (need - d) / d * 0.4 : a.project === b.project && s < 200 ? -0.004 : 0
+      a.x += x * k; a.y += y * k; b.x -= x * k; b.y -= y * k; for (const c of [a, b]) { const m = Math.min(300, c.room + 95); c.x = clamp(c.x, m, W - m); c.y = clamp(c.y, m, H - m) }
     }
-    const tip = tipFor(), svg = h('svg', { class: 'net', role: 'group', 'aria-label': 'Network of tasks and what they share' }), els = new Map()
-    const roads = links.map(([a, b]) => { const el = h('path', { d: `M${a.x} ${a.y}L${b.x} ${b.y}` }); svg.append(el); return [a.id, b.id, el] })
+    const files = new Map()
+    for (const p of procs) for (const f of new Set([...p.writes, ...p.needs])) { const k = p.project + '\n' + f; files.set(k, [...(files.get(k) || []), p.id]) }
+    nodes = procs.map(p => { const c = group.get(p.project + '\n' + areaOf(p)), was = old.get(p.id), a = seed(p.id) * 6.283, d = 26 + seed(p.id + 'd') * 46; return { id: p.id, p, c, x: was?.x ?? c.x + d * Math.cos(a), y: was?.y ?? c.y + d * Math.sin(a), size: 3 + Math.min(4.5, Math.sqrt(p.recalled) * 1.5) } })
+    at = new Map(nodes.map(n => [n.id, n]))
+    const pairs = new Map()
+    for (const [f, ids] of files) if (ids.length > 1 && ids.length <= 12) for (let i = 1; i < ids.length; i++) { const k = ids[i - 1] + '\n' + ids[i]; if (!pairs.has(k)) pairs.set(k, { a: at.get(ids[i - 1]), b: at.get(ids[i]), files: [] }); pairs.get(k).files.push(f.split('\n')[1]) }
+    links = [...pairs.values()]
+    for (let s = 0; s < 160; s++) {
+      const cool = 1 - s / 160
+      for (const n of nodes) { n.dx = (n.c.x - n.x) * 0.045; n.dy = (n.c.y - n.y) * 0.045 }
+      for (let i = 0; i < nodes.length; i++) for (let j = 0; j < i; j++) { const a = nodes[i], b = nodes[j], x = a.x - b.x || 0.1, y = a.y - b.y || 0.1, d = Math.hypot(x, y); if (d < gap) { const k = (gap - d) / d * 0.3; a.dx += x * k; a.dy += y * k; b.dx -= x * k; b.dy -= y * k } }
+      for (const { a, b } of links) { const x = b.x - a.x, y = b.y - a.y, d = Math.hypot(x, y) || 1, k = a.c === b.c ? (d - gap * 1.1) / d * 0.03 : 0; a.dx += x * k; a.dy += y * k; b.dx -= x * k; b.dy -= y * k }
+      for (const n of nodes) { n.x = clamp(n.x + n.dx * cool, 60, W - 60); n.y = clamp(n.y + n.dy * cool, 60, H - 60) }
+    }
+    old = new Map(nodes.map(n => [n.id, { x: n.x, y: n.y }]))
+    areas = [...Map.groupBy(nodes, n => n.p.project + '\n' + areaOf(n.p))].map(([k, ns]) => ({ name: k.split('\n')[1], n: ns.length, x: ns.reduce((t, n) => t + n.x, 0) / ns.length, y: Math.min(...ns.map(n => n.y)) - 30 })).sort((a, b) => b.n - a.n)
+    terrain()
+  }
+
+  function terrain() {
+    const z = new Float32Array(C * R), reach = 11
     for (const n of nodes) {
-      const s = n.p ? 9 + Math.min(9, n.p.kept.length) : 6 + Math.min(12, n.ids.length * 1.6)
-      const el = n.p ? link(n.p, `task ${n.p.proven && !n.p.retired && !n.p.missing.length ? '' : 'off'} ${n.id === chosen ? 'chosen' : ''}`, h('rect', { x: n.x - s, y: n.y - s, width: 2 * s, height: 2 * s, rx: 5 })) : h('g', { class: 'item' }, h('path', { d: `M${n.x} ${n.y - s}L${n.x + s} ${n.y}L${n.x} ${n.y + s}L${n.x - s} ${n.y}Z` }))
-      els.set(n.id, el); svg.append(el)
-      const near = new Set([n.id, ...links.filter(l => l.includes(n)).flat().map(m => m.id)])
-      hover(el, tip, n.p ? [n.p.title, count(n.p.kept.length, 'step')] : [n.f, `Used by ${count(n.ids.length, 'procedure')}`],
-        () => { els.forEach((e, id) => e.classList.toggle('faded', !near.has(id))); roads.forEach(([a, b, e]) => { e.classList.toggle('faded', a !== n.id && b !== n.id); e.classList.toggle('lit', a === n.id || b === n.id) }) },
-        () => { els.forEach(e => e.classList.remove('faded')); roads.forEach(r => r[2].classList.remove('faded', 'lit')) })
+      const cx = n.x / CELL, cy = n.y / CELL, h = (n.p.proven ? 1 : 0.55) + Math.min(1.2, n.p.passes * 0.25), s = 13 + n.size * 2
+      for (let y = Math.max(0, Math.floor(cy - reach)); y < Math.min(R, cy + reach); y++) for (let x = Math.max(0, Math.floor(cx - reach)); x < Math.min(C, cx + reach); x++) z[y * C + x] += h * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / s)
     }
-    // Name the busiest items, on top of everything, and skip a name that would cover another one.
-    const placed = []
-    for (const n of nodes.filter(n => n.f && n.ids.length > 2)) {
-      const t = short(last(n.f), 24), w = t.length * 7.9, x = n.x + w + 24 > W ? n.x - w - 16 : n.x + 16, y = n.y + 4
-      const hits = (ax, ay, aw, ah) => x < ax + aw && x + w > ax && y - 11 < ay + ah && y + 3 > ay
-      if (placed.length > 11 || placed.some(b => hits(...b)) || nodes.some(m => m !== n && hits(m.x - 14, m.y - 14, 28, 28))) continue
-      placed.push([x, y - 11, w, 14]); svg.append(h('text', { x, y }, t))
+    // Low rolling hills, so that empty land still reads as land.
+    for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) z[y * C + x] = Math.log1p(z[y * C + x]) + 0.13 * (Math.sin(x * 0.071 + 1.3) * Math.cos(y * 0.093) + Math.sin(x * 0.037 - y * 0.051) + 0.5 * Math.sin(x * 0.13 + y * 0.11))
+    ground = document.createElement('canvas'); ground.width = C; ground.height = R
+    const gg = ground.getContext('2d'), im = gg.createImageData(C, R)
+    for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) {
+      const i = y * C + x, v = clamp(z[i], 0, 2), slope = clamp((z[i] - (z[i - C - 1] ?? z[i])) * 95, -16, 22) // light falls from the north-west
+      im.data.set([12 + v * 17 + slope * 0.7, 19 + v * 25 + slope * 0.9, 34 + v * 38 + slope * 1.2, 255 * clamp(Math.min(x, C - 1 - x, y, R - 1 - y) / 14, 0, 1)], i * 4)
     }
-    return [frame(svg, W, H, tip), h('p', { class: 'key small' }, h('i', { class: 'k1' }), 'Task ', h('i', { class: 'k2' }), 'File or command that tasks share. Larger means more steps, or more tasks.')]
+    gg.putImageData(im, 0, 0)
+    lines = []
+    for (let l = 0.12; l < 2.2; l += 0.13) {
+      const path = new Path2D(); let any = false
+      for (let y = 4; y < R - 5; y++) for (let x = 4; x < C - 5; x++) {
+        const a = z[y * C + x], b = z[y * C + x + 1], c = z[(y + 1) * C + x + 1], d = z[(y + 1) * C + x], pts = []
+        if (a > l !== b > l) pts.push([x + (l - a) / (b - a), y]); if (b > l !== c > l) pts.push([x + 1, y + (l - b) / (c - b)])
+        if (c > l !== d > l) pts.push([x + (l - d) / (c - d), y + 1]); if (d > l !== a > l) pts.push([x, y + (l - a) / (d - a)])
+        for (let i = 0; i + 1 < pts.length; i += 2) { path.moveTo(pts[i][0] * CELL, pts[i][1] * CELL); path.lineTo(pts[i + 1][0] * CELL, pts[i + 1][1] * CELL); any = true }
+      }
+      if (any) lines.push({ path, l })
+    }
   }
 
-  function roads(procs, route) {
-    const key = s => s.class + '|' + s.target, uses = new Map()
-    for (const p of procs) for (const k of new Set(p.kept.map(key))) uses.set(k, (uses.get(k) || 0) + 1)
-    const onRoute = route.map(id => procs.find(p => p.id === id)).filter(Boolean)
-    const meets = p => p.kept.filter(s => uses.get(key(s)) > 1).length
-    const shown = [...onRoute, ...procs.filter(p => !onRoute.includes(p)).sort((a, b) => meets(b) - meets(a))].slice(0, Math.max(7, onRoute.length))
-    const MAX = 12, W = 900, GAP = 82, H = shown.length * GAP + 20, tip = tipFor(), svg = h('svg', { class: 'roads', role: 'group', 'aria-label': 'Steps of each task' })
-    const lanes = shown.map((p, row) => { const steps = p.kept.length > MAX ? [...p.kept.slice(0, MAX - 1), p.kept.at(-1)] : p.kept, x0 = 20 + (row % 3) * 26, dx = Math.min(130, (W - 110) / Math.max(1, steps.length - 1)); return { p, y: row * GAP + 54, spots: steps.map((s, i) => ({ s, x: x0 + i * dx, y: row * GAP + 54 })) } })
-    lanes.forEach((a, i) => a.spots.forEach(m => { if (uses.get(key(m.s)) < 2) return; for (const b of lanes.slice(i + 1)) { const n = b.spots.find(n => key(n.s) === key(m.s)); if (n) { svg.append(h('path', { class: 'cross', d: `M${m.x} ${m.y}L${n.x} ${n.y}` })); break } } }))
-    for (const [i, l] of lanes.entries()) {
-      const lit = i < onRoute.length, d = `M${l.spots[0].x} ${l.y}H${l.spots.at(-1).x}`
-      svg.append(h('path', { class: 'road' + (lit ? ' lit' : ''), d }))
-      if (lit) svg.append(h('path', { class: 'dash', d }))
-      if (lit && i + 1 < onRoute.length) { const n = lanes[i + 1].spots[0], e = l.spots.at(-1); svg.append(h('path', { class: 'turn', d: `M${e.x} ${e.y}C${e.x + 60} ${e.y + 50} ${n.x - 50} ${n.y - 60} ${n.x} ${n.y}` })) }
-      svg.append(link(l.p, 'name', h('text', { x: l.spots[0].x - 6, y: l.y - 18 }, short(l.p.title, 74))))
-      l.spots.forEach((m, j) => { const n = uses.get(key(m.s)), dot = h('circle', { cx: m.x, cy: m.y, r: n > 1 ? 9 : 6, class: `${n > 1 ? 'meet' : ''} ${j === l.spots.length - 1 ? 'end' : ''}`, tabindex: 0, 'aria-label': m.s.target }); hover(dot, tip, [m.s.target, n > 1 ? `Used in ${n} procedures` : 'Used here only']); svg.append(dot) })
-    }
-    return [frame(svg, W, H, tip), h('p', { class: 'key small' }, onRoute.length ? 'The road with yellow markings is what the agent gets for your task. ' : 'Search above, and the matching road lights up. ', 'Large stops are steps that several tasks share.')]
+  const mid = () => [pad.l + (size[0] - pad.l - pad.r) / 2, pad.t + (size[1] - pad.t - pad.b) / 2]
+  const toScreen = p => { const [mx, my] = mid(); return [(p.x - cam.x) * cam.z + mx, (p.y - cam.y) * cam.z + my] }
+  const toWorld = (x, y) => { const [mx, my] = mid(); return { x: (x - mx) / cam.z + cam.x, y: (y - my) / cam.z + cam.y } }
+  function fit(points, most = 1.7) {
+    if (!points.length) return
+    const xs = points.map(p => p.x), ys = points.map(p => p.y), x0 = Math.min(...xs) - 90, x1 = Math.max(...xs) + 90, y0 = Math.min(...ys) - 90, y1 = Math.max(...ys) + 90
+    go({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: clamp(Math.min((size[0] - pad.l - pad.r) / (x1 - x0), (size[1] - pad.t - pad.b) / (y1 - y0)), 0.25, most) })
   }
-  return { network, roads }
+  function go(to) { if (still.matches || !size[0]) { cam = to; fly = null } else fly = { from: { ...cam }, to, t: performance.now() }; paint() }
+  /** A road bends a little, always the same way for the same two places. */
+  const bend = (a, b) => { const k = (seed(a.id + b.id) - 0.5) * 0.5; return [(a.x + b.x) / 2 - (b.y - a.y) * k, (a.y + b.y) / 2 + (b.x - a.x) * k] }
+  const along = (a, b, t) => { const [x, y] = bend(a, b), u = 1 - t; return { x: u * u * a.x + 2 * u * t * x + t * t * b.x, y: u * u * a.y + 2 * u * t * y + t * t * b.y } }
+
+  function text(t, x, y, { size: s = 12, color = INK, weight = 500, align = 'left', alpha = 1 } = {}) {
+    g.globalAlpha = alpha; g.font = `${weight} ${s}px "Host Grotesk", sans-serif`; g.textAlign = align; g.lineJoin = 'round'
+    g.strokeStyle = 'rgba(11,18,32,.85)'; g.lineWidth = 4; g.strokeText(t, x, y); g.fillStyle = color; g.fillText(t, x, y); g.globalAlpha = 1
+  }
+
+  function draw(now) {
+    frame = 0
+    if (!canvas.isConnected) return
+    let more = false
+    if (fly) { const t = clamp((now - fly.t) / 850, 0, 1), k = ease(t); cam = { x: fly.from.x + (fly.to.x - fly.from.x) * k, y: fly.from.y + (fly.to.y - fly.from.y) * k, z: fly.from.z + (fly.to.z - fly.from.z) * k }; if (t < 1) more = true; else fly = null }
+    const rise = still.matches ? 1 : clamp((now - born) / 1400, 0, 1); if (rise < 1) more = true
+    const dpr = devicePixelRatio || 1, [mx, my] = mid(), world = () => g.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * (mx - cam.x * cam.z), dpr * (my - cam.y * cam.z)), screen = () => g.setTransform(dpr, 0, 0, dpr, 0, 0)
+    screen(); g.fillStyle = '#0B1220'; g.fillRect(0, 0, ...size)
+    world(); g.imageSmoothingEnabled = true; if (ground) g.drawImage(ground, 0, 0, C * CELL, R * CELL)
+    g.lineCap = 'round'
+    lines.forEach(({ path, l }, i) => { const show = clamp(rise * (lines.length + 4) - i, 0, 1); g.globalAlpha = show * (i % 4 === 3 ? 0.34 : 0.17); g.strokeStyle = '#8FB0E6'; g.lineWidth = (i % 4 === 3 ? 1.2 : 0.8) / cam.z; g.stroke(path) })
+    const focus = over || picked, dim = route ? 0.35 : 1
+    for (const e of links) {
+      const lit = focus && (e.a === focus || e.b === focus), [cx, cy] = bend(e.a, e.b)
+      g.globalAlpha = rise * (lit ? 0.95 : 0.3 * dim); g.strokeStyle = lit ? INK : '#A9BCDD'; g.lineWidth = (lit ? 1.8 : 1.1) / Math.sqrt(cam.z)
+      g.beginPath(); g.moveTo(e.a.x, e.a.y); g.quadraticCurveTo(cx, cy, e.b.x, e.b.y); g.stroke()
+    }
+    if (route) {
+      const t = still.matches ? 1 : clamp((now - route.t - 350) / (900 * Math.max(1, route.legs.length * 0.7)), 0, 1); if (t < 1) more = true
+      g.setLineDash([3 / cam.z, 6 / cam.z]); g.strokeStyle = SOFT; g.globalAlpha = 0.55; g.lineWidth = 1.2 / cam.z
+      for (const n of route.near) { const [cx, cy] = bend(route.start, n); g.beginPath(); g.moveTo(route.start.x, route.start.y); g.quadraticCurveTo(cx, cy, n.x, n.y); g.stroke() }
+      g.setLineDash([])
+      const done = ease(t) * route.legs.length
+      for (const [w, a] of [[16, 0.1], [9, 0.18], [3.2, 1]]) {
+        g.strokeStyle = AMBER; g.globalAlpha = a; g.lineWidth = w / Math.sqrt(cam.z)
+        route.legs.forEach(([a1, b1], i) => { const part = clamp(done - i, 0, 1); if (!part) return; g.beginPath(); for (let s = 0; s <= 28; s++) { const p = along(a1, b1, part * s / 28); s ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y) } g.stroke() })
+      }
+    }
+    screen(); g.globalAlpha = 1
+    const lit = new Set(route?.ids), boxes = [], free = (x, y, w, h) => { if (boxes.some(b => x < b[0] + b[2] && x + w > b[0] && y < b[1] + b[3] && y + h > b[1])) return false; boxes.push([x, y, w, h]); return true }
+    for (const n of nodes) {
+      const [x, y] = toScreen(n), on = lit.has(n.id), s = n.size * clamp(Math.sqrt(cam.z), 0.75, 1.5) * (on || n === focus ? 1.3 : 1), off = n.p.retired || n.p.missing.length || n.p.mark === 'paused'
+      n.sx = x; n.sy = y; g.globalAlpha = rise * (route && !on && n !== focus ? 0.5 : 1)
+      if (on) { g.fillStyle = 'rgba(255,181,71,.2)'; g.beginPath(); g.arc(x, y, s + 9, 0, 7); g.fill() }
+      g.beginPath(); g.arc(x, y, s, 0, 7); g.fillStyle = on ? AMBER : off || !n.p.proven ? '#0B1220' : INK; g.fill()
+      if (off || !n.p.proven) { g.strokeStyle = off ? BAD : SOFT; g.lineWidth = 1.6; g.stroke() }
+      if (n.p.mark === 'pinned') { g.strokeStyle = INK; g.lineWidth = 1.3; g.beginPath(); g.arc(x, y, s + 4, 0, 7); g.stroke() }
+      if (n === focus) { g.strokeStyle = on ? AMBER : INK; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, s + 7, 0, 7); g.stroke() }
+      boxes.push([x - s, y - s, s * 2, s * 2])
+    }
+    g.globalAlpha = 1
+    const place = (n, o) => { const t = n.p.title.length > 44 ? n.p.title.slice(0, 43) + '…' : n.p.title, s = o.size || 12.5; g.font = `${o.weight || 500} ${s}px "Host Grotesk", sans-serif`; const w = g.measureText(t).width; for (const [x, y, al] of [[n.sx + 13, n.sy + 4, 'left'], [n.sx - 13, n.sy + 4, 'right'], [n.sx, n.sy + 24, 'center'], [n.sx, n.sy - 15, 'center']]) { let l = al === 'left' ? x : al === 'right' ? x - w : x - w / 2; if (al !== 'center' && (l < 4 || l + w > size[0] - 4)) continue; l = clamp(l, 6, Math.max(6, size[0] - w - 6)); if (o.force || free(l - 3, y - 12, w + 6, 17)) { if (o.force) boxes.push([l - 3, y - 12, w + 6, 17]); text(t, l, y, { ...o, size: s }); return } } }
+    if (route) { const [x, y] = toScreen(route.start); g.fillStyle = '#0B1220'; g.strokeStyle = AMBER; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.stroke(); boxes.push([x - 45, y - 30, 90, 40]); text('Your task', x, y - 14, { size: 13, weight: 600, color: AMBER, align: 'center' }) }
+    for (const n of nodes) if (lit.has(n.id)) place(n, { weight: 600, size: 14 })
+    if (focus && !lit.has(focus.id)) place(focus, { weight: 600, size: 14, force: true })
+    for (const a of areas) { const [x, y] = toScreen(a), s = clamp(13 + Math.sqrt(a.n) * 2.4 * cam.z, 13, 24); g.font = `300 ${s}px "Host Grotesk", sans-serif`; const w = g.measureText(a.name).width; if (free(x - w / 2 - 4, y - s, w + 8, s + 6)) text(a.name, x, y, { size: s, weight: 300, color: '#B9C8E2', align: 'center', alpha: rise * (route ? 0.45 : 0.95) }) }
+    if (cam.z > 1.15) for (const n of [...nodes].sort((a, b) => b.size - a.size)) if (n !== focus && !lit.has(n.id) && n.sx > 0 && n.sx < size[0] && n.sy > 0 && n.sy < size[1]) place(n, { size: 12, color: '#C3CFE3', alpha: route ? 0.5 : 0.9 })
+    if (more) paint()
+  }
+  function paint() { frame ||= requestAnimationFrame(draw) }
+
+  function resize() { const r = canvas.getBoundingClientRect(), dpr = devicePixelRatio || 1; if (!r.width) return; const first = !size[0]; size = [r.width, r.height]; canvas.width = r.width * dpr; canvas.height = r.height * dpr; if (first && !route) { fit(nodes, 1.3); if (fly) { cam = fly.to; fly = null } } paint() }
+  new ResizeObserver(resize).observe(canvas)
+  const zoomAt = (x, y, k) => { const p = toWorld(x, y), z = clamp(cam.z * k, 0.25, 5), [mx, my] = mid(); fly = null; cam = { z, x: p.x - (x - mx) / z, y: p.y - (y - my) / z }; paint() }
+  const find = e => { const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = null, d = 18; for (const n of nodes) { const k = Math.hypot(n.sx - x, n.sy - y); if (k < d) { d = k; best = n } } return best }
+  const hoverOn = n => { if (over === n) return; over = n; canvas.style.cursor = n ? 'pointer' : ''; onHover?.(n && { p: n.p, x: n.sx, y: n.sy, links: links.filter(l => l.a === n || l.b === n) }); paint() }
+  const fingers = new Map(); let moved = 0
+  if (!calm) canvas.addEventListener('wheel', e => { e.preventDefault(); const r = canvas.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-clamp(e.deltaY, -60, 60) * (e.ctrlKey ? 0.012 : 0.0035))) }, { passive: false })
+  canvas.addEventListener('pointerdown', e => { if (!calm) canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 1) moved = 0 })
+  canvas.addEventListener('pointermove', e => {
+    const was = fingers.get(e.pointerId); if (!was) return hoverOn(find(e))
+    const now = [e.clientX, e.clientY], other = [...fingers].find(([id]) => id !== e.pointerId)?.[1], r = canvas.getBoundingClientRect()
+    if (other && !calm) { const a = Math.hypot(was[0] - other[0], was[1] - other[1]), b = Math.hypot(now[0] - other[0], now[1] - other[1]); moved = 99; if (a) zoomAt((now[0] + other[0]) / 2 - r.left, (now[1] + other[1]) / 2 - r.top, b / a) }
+    else { moved += Math.abs(now[0] - was[0]) + Math.abs(now[1] - was[1]); if (moved > 5 && !calm) { fly = null; cam = { ...cam, x: cam.x - (now[0] - was[0]) / cam.z, y: cam.y - (now[1] - was[1]) / cam.z }; hoverOn(null); paint() } }
+    fingers.set(e.pointerId, now)
+  })
+  const up = e => { const was = fingers.delete(e.pointerId); if (was && e.type === 'pointerup' && moved <= 5) onPick?.(find(e)?.p || null) }
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('pointerleave', () => hoverOn(null))
+  document.fonts?.ready.then(paint)
+
+  return {
+    limit: LIMIT,
+    data(procs) {
+      const list = procs.slice(0, LIMIT), same = list.length === nodes.length && list.every(p => at.has(p.id)), first = !nodes.length
+      if (same) { for (const p of list) Object.assign(at.get(p.id), { p, size: 3 + Math.min(4.5, Math.sqrt(p.recalled) * 1.5) }) } else { layout(list); if (first) born = performance.now(); if (size[0]) fit(nodes, 1.3) }
+      picked = picked && at.get(picked.id) || null; over = null; paint()
+    },
+    padding(p) { pad = { ...pad, ...p }; paint() },
+    all() { fit(nodes, 1.3) },
+    zoom(k) { const [x, y] = mid(); zoomAt(x, y, k) },
+    glow(id) { over = at.get(id) || null; paint() },
+    pick(id, move = true) { picked = at.get(id) || null; if (picked && move) go({ x: picked.x, y: picked.y, z: Math.max(cam.z, 1.25) }); paint() },
+    /** ids: what the agent gets, in order. near: [id, closeness] of everything that was compared. */
+    route(ids, near = []) {
+      const stops = ids.map(id => at.get(id)).filter(Boolean), others = near.filter(([id]) => !ids.includes(id) && at.has(id)).slice(0, 5).map(([id]) => at.get(id))
+      const pull = [...stops.slice(0, 1), ...others]; if (!pull.length) { route = null; return paint() }
+      const c = { x: pull.reduce((t, n) => t + n.x, 0) / pull.length, y: pull.reduce((t, n) => t + n.y, 0) / pull.length }, start = { id: 'you', ...c }
+      // Keep the starting point clear of every place.
+      for (let i = 0; i < 40; i++) { const n = nodes.find(n => Math.hypot(n.x - start.x, n.y - start.y) < 70); if (!n) break; start.x += 24 * Math.cos(i * 0.6 + 1); start.y += 24 * Math.sin(i * 0.6 + 1) }
+      const chainOf = stops.length ? [start, ...stops] : []
+      route = { ids: stops.map(n => n.id), start, near: others, legs: chainOf.slice(1).map((n, i) => [chainOf[i], n]), t: performance.now() }
+      picked = null; fit([start, ...stops, ...others.slice(0, 3)], 1.7)
+    },
+    clear() { route = null; paint() },
+  }
 }
