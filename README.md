@@ -33,4 +33,4 @@ sikka dash          # http://127.0.0.1:4747
 - Keys, passwords, email addresses and the home folder name are removed first. This uses patterns, so an unusual secret typed into a command can get through.
 - The only download is the model, from huggingface.co. The server listens on this machine only.
 
-Design and sources: [docs/DESIGN.md](docs/DESIGN.md). Tests: `npm test`.
+Design and sources: [docs/DESIGN.md](docs/DESIGN.md). Measured results: [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Tests: `npm test`.

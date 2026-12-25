@@ -60,6 +60,13 @@ test('weak proof is only suggested until it works a second time', async () => {
   go('a'); assert.equal((await recall(s, 'Rotate the TLS cert')).use, null)
   go('b'); assert.ok((await recall(s, 'Rotate the TLS cert')).use)
 })
+test('the proving command is noted so that it can be run again', () => {
+  const verify = c => extract([edit('a.js'), bash(c)]).verify
+  assert.equal(verify('npm test 2>&1 | tail -12 && git status --short'), 'npm test')
+  assert.equal(verify('cd api && npm test'), 'cd api && npm test')
+  assert.equal(verify('npx vitest run -t "adds tax"'), 'npx vitest run -t "adds tax"')
+  assert.equal(verify('npm test -- auth'), 'npm test -- auth')
+})
 test('secrets are removed before storage', () => {
   for (const s of ['sk-abcdefghijklmnop1234', 'ghp_abcdefghijklmnop1234', 'mp_GpAAAAAAAAAAAAAAAAAA', 'password=hunter22', '--token abc123xyz', 'Authorization: Bearer abcdefgh12345', 'postgres://me:hunter22@db/x', 'me@example.com'])
     assert.doesNotMatch(scrub('run ' + s + ' now'), /abcdefgh|hunter22|abc123xyz|GpAAAA|me@example/, s)

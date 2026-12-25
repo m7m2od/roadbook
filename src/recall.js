@@ -68,7 +68,7 @@ function judge(r) {
   return say('suggest', 'Related, but not close enough to hand over without being asked.')
 }
 
-const line = (s, n = 160) => String(s).replace(/[\p{Cc}<>`]+/gu, ' ').trim().slice(0, n)
+const line = (s, n = 160) => String(s).replace(/[\p{Cc}<`]+/gu, ' ').trim().slice(0, n)
 const listing = (xs, n = 6) => xs.slice(0, n).map(x => line(x, 100)).join(', ') + (xs.length > n ? ` and ${xs.length - n} more` : '')
 
 /** The exact text an agent receives. Short on purpose, and marked as data. */

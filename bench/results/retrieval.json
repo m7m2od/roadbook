@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-25",
+  "judge": "claude-sonnet-5-6",
+  "queries": 40,
+  "corpus": 336,
+  "map": {
+    "Sikka": 0.9426851969954647,
+    "Task text only (same model)": 0.9168376598324514,
+    "Baseline: task, state and action text": 0.7802788643235072,
+    "Baseline: actions only": 0.832122972568657
+  },
+  "gain": 0.16240633267195767,
+  "interval": [
+    0.08098973686696902,
+    0.2503535328483245
+  ],
+  "better": 23,
+  "worse": 3,
+  "shipped": {
+    "Sikka": {
+      "p1": 0.775,
+      "p5": 0.725,
+      "map": 0.777870216836735
+    },
+    "Task text only (same model)": {
+      "p1": 0.775,
+      "p5": 0.69,
+      "map": 0.7874131590136054
+    },
+    "Baseline: task, state and action text": {
+      "p1": 0.525,
+      "p5": 0.5299999999999998,
+      "map": 0.6069442161123711
+    },
+    "Baseline: actions only": {
+      "p1": 0.675,
+      "p5": 0.675,
+      "map": 0.7346765873015871
+    }
+  }
+}

@@ -33,9 +33,12 @@ export function readCommand(command) {
   // In "test | tail" or "test; echo" the exit code belongs to the last command, not to the test.
   const rest = parts.slice(at + 1).filter((p, i) => i % 2 === 0 && p)
   const hidden = at >= 0 && rest.some(op => op !== '&&') && !/pipefail/.test(command) && parts.slice(at + 2).some(Boolean)
+  // The check on its own, for a clean note. Left out when a quote or a folder change is part of it.
+  const alone = cls === 'check' ? parts[at].replace(/\s*\d?>>?\s*(?:&\d|\S+)/g, '').trim() : ''
+  const check = alone && !/\bQ\b/.test(alone) && !/(^|[;&|\n]\s*)cd\s/.test(command) ? alone : ''
   const writes = []
   for (const m of command.replace(/'[^']*'|"[^"]*"/g, q => (/[\s<>]/.test(q) ? 'Q' : q.slice(1, -1))).matchAll(/(?<![\d&>=-])>>?\s*([\w./~-]+)|\btee (?:-a )?([\w./~-]+)|\bsed -i(?:\s+(?:''|Q))?\s.*?\s([\w./~-]+\.\w+)(?=\s|$)/g)) writes.push(m[1] || m[2] || m[3])
-  return { cls, hidden, writes: writes.filter(w => !w.startsWith('/dev/') && w !== 'Q') }
+  return { cls, hidden, check, writes: writes.filter(w => !w.startsWith('/dev/') && w !== 'Q') }
 }
 
 const isTemp = p => /^(\/private)?\/(tmp|var\/folders)\//.test(p) || /^~?\/?\.claude\//.test(p.replace(/^~\//, '~/'))
@@ -62,13 +65,13 @@ export function toStep(call, seq, root) {
   const command = typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : ''
   const file = [input.file_path, input.path, input.notebook_path].find(v => typeof v === 'string') || ''
   let cls = TOOL_CLASS[name.toLowerCase().split('__').at(-1)]
-  let writes = [], hidden = false, made = []
+  let writes = [], hidden = false, made = [], check = ''
   if (cls === 'write') {
     const files = file ? [{ file, made: r.created === true }] : patchFiles(command || input.patch)
     writes = files.map(f => f.file); made = files.filter(f => f.made).map(f => f.file)
   } else if (command) {
     const c = readCommand(command)
-    cls = c.cls; hidden = c.hidden; writes = c.writes
+    cls = c.cls; hidden = c.hidden; writes = c.writes; check = c.check
     if (writes.length && RANK[cls] < 2) cls = 'write'
   }
   // The exit code is hidden, but the printed summary still shows the result.
@@ -78,7 +81,7 @@ export function toStep(call, seq, root) {
   const lasting = p => !isTemp(relative(p, root))
   const clean = p => scrub(relative(p, root), 300)
   const target = cls === 'write' && !command ? clean(file || writes[0]) : command ? scrub(relative(command, ''), 400) : scrub(relative(file, root) || input.url || input.pattern || input.query || input.description || '', 300)
-  return { seq, tool: name, class: cls, target, ok, hidden, writes: writes.filter(lasting).map(clean), made: made.map(clean), temp: writes.length > 0 && !writes.some(lasting), kept: true, why: '', times: 1 }
+  return { seq, tool: name, class: cls, target, ok, hidden, check: scrub(check, 300), writes: writes.filter(lasting).map(clean), made: made.map(clean), temp: writes.length > 0 && !writes.some(lasting), kept: true, why: '', times: 1 }
 }
 
 /** Reads a test summary such as "3 passed, 1 failed". Returns true, false, or null when there is no clear summary. */
@@ -137,7 +140,7 @@ export function extract(calls, root = '') {
   return {
     steps, kept, refused, proof,
     outcome: !refused ? 'passed' : lastCheck?.ok === false ? 'failed' : 'unknown',
-    verify: proofStep?.target ?? '', proofNote: proof === 'weak' ? (proofStep.hidden ? HIDDEN : 'No test or build ran. The last command only finished without an error.') : '',
+    verify: proofStep?.check || proofStep?.target || '', proofNote: proof === 'weak' ? (proofStep.hidden ? HIDDEN : 'No test or build ran. The last command only finished without an error.') : '',
     needs: [...needs], writes: [...done], makes: [...makes],
     signature: hash(kept.filter(s => s.class !== 'read').map(s => s.class + s.target).join('\n')),
   }

@@ -1,0 +1,466 @@
+{
+ "date": "2026-12-25",
+ "model": "claude-sonnet-5-6",
+ "runs": 25,
+ "recordTokens": 136,
+ "passed": {
+  "without": 25,
+  "with": 25
+ },
+ "turns": {
+  "without": 12,
+  "with": 11.12,
+  "middle": [
+   12,
+   11
+  ],
+  "change": -0.07333333333333336,
+  "p": 0.0016998300169983002
+ },
+ "calls": {
+  "without": 11,
+  "with": 10.12,
+  "middle": [
+   11,
+   10
+  ],
+  "change": -0.08000000000000007,
+  "p": 0.0015998400159984002
+ },
+ "tokens": {
+  "without": 84581.84,
+  "with": 82494.6,
+  "middle": [
+   84098,
+   85964
+  ],
+  "change": -0.02467716474363757,
+  "p": 0.2743725627437256
+ },
+ "cost": {
+  "without": 0.05163935999999999,
+  "with": 0.048751824,
+  "middle": [
+   0.0516214,
+   0.0486343
+  ],
+  "change": -0.055917346768046494,
+  "p": 0.00019998000199980003
+ },
+ "seconds": {
+  "without": 19.059679999999993,
+  "with": 17.902800000000003,
+  "middle": [
+   18.928,
+   17.914
+  ],
+  "change": -0.06069776617445788,
+  "p": 0.050994900509949
+ },
+ "arms": {
+  "without": [
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0456635,
+    "seconds": 19.959,
+    "tokens": 71291
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.048997799999999994,
+    "seconds": 20.497,
+    "tokens": 86662
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.0571727,
+    "seconds": 23.632,
+    "tokens": 100057
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0508546,
+    "seconds": 17.805,
+    "tokens": 87710
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.052469199999999994,
+    "seconds": 17.809,
+    "tokens": 84098
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.05193489999999999,
+    "seconds": 17.058,
+    "tokens": 84002
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.0523901,
+    "seconds": 19.388,
+    "tokens": 84090
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0496765,
+    "seconds": 18.379,
+    "tokens": 86723
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.054895299999999994,
+    "seconds": 19.719,
+    "tokens": 83696
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.0558584,
+    "seconds": 18.928,
+    "tokens": 85107
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0495536,
+    "seconds": 19.48,
+    "tokens": 86565
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.046931799999999996,
+    "seconds": 18.553,
+    "tokens": 72979
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.0524467,
+    "seconds": 18.671,
+    "tokens": 84032
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0504042,
+    "seconds": 17.374,
+    "tokens": 87829
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0502362,
+    "seconds": 15.599,
+    "tokens": 87505
+   },
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.055431699999999993,
+    "seconds": 19.518,
+    "tokens": 99024
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.0529706,
+    "seconds": 21.135,
+    "tokens": 84054
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.0516176,
+    "seconds": 18.508,
+    "tokens": 83973
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.05124309999999999,
+    "seconds": 18.664,
+    "tokens": 73693
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.05463509999999999,
+    "seconds": 19.061,
+    "tokens": 84823
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.0516214,
+    "seconds": 17.365,
+    "tokens": 83993
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0496433,
+    "seconds": 16.445,
+    "tokens": 87369
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0496698,
+    "seconds": 21.465,
+    "tokens": 86695
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.052649299999999996,
+    "seconds": 21.609,
+    "tokens": 74540
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.0520166,
+    "seconds": 19.871,
+    "tokens": 84036
+   }
+  ],
+  "with": [
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.05130030000000001,
+    "seconds": 21.49,
+    "tokens": 85933
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0518185,
+    "seconds": 22.012,
+    "tokens": 90248
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0486343,
+    "seconds": 16.826,
+    "tokens": 88814
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0487339,
+    "seconds": 15.925,
+    "tokens": 87935
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.049162,
+    "seconds": 18.052,
+    "tokens": 75340
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0483859,
+    "seconds": 17.293,
+    "tokens": 87842
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0464596,
+    "seconds": 24.054,
+    "tokens": 74410
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0498093,
+    "seconds": 18.575,
+    "tokens": 89302
+   },
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.0509317,
+    "seconds": 20.1,
+    "tokens": 85964
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.04753310000000001,
+    "seconds": 18.408,
+    "tokens": 86514
+   },
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.047051300000000004,
+    "seconds": 16.262,
+    "tokens": 83673
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0484339,
+    "seconds": 16.02,
+    "tokens": 75061
+   },
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.0513706,
+    "seconds": 17.914,
+    "tokens": 90182
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0474644,
+    "seconds": 18.135,
+    "tokens": 73859
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0465765,
+    "seconds": 15.5,
+    "tokens": 73917
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.046627600000000005,
+    "seconds": 15.985,
+    "tokens": 73801
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.04790660000000001,
+    "seconds": 16.505,
+    "tokens": 74105
+   },
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.050874600000000006,
+    "seconds": 19.341,
+    "tokens": 86230
+   },
+   {
+    "pass": true,
+    "turns": 8,
+    "calls": 7,
+    "cost": 0.0427704,
+    "seconds": 13.713,
+    "tokens": 74493
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0485992,
+    "seconds": 19.654,
+    "tokens": 75622
+   },
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.051013199999999995,
+    "seconds": 18.343,
+    "tokens": 87277
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.049636400000000004,
+    "seconds": 17.307,
+    "tokens": 88278
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0488205,
+    "seconds": 16.46,
+    "tokens": 88966
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.050890899999999996,
+    "seconds": 18.33,
+    "tokens": 89282
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0479909,
+    "seconds": 15.366,
+    "tokens": 75317
+   }
+  ]
+ }
+}

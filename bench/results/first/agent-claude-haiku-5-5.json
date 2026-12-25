@@ -1,0 +1,466 @@
+{
+ "date": "2026-12-25",
+ "model": "claude-haiku-5-5",
+ "runs": 25,
+ "recordTokens": 156,
+ "passed": {
+  "without": 25,
+  "with": 25
+ },
+ "turns": {
+  "without": 16.52,
+  "with": 16.4,
+  "middle": [
+   12,
+   20
+  ],
+  "change": -0.007263922518159882,
+  "p": 0.965003499650035
+ },
+ "calls": {
+  "without": 15.52,
+  "with": 15.4,
+  "middle": [
+   11,
+   19
+  ],
+  "change": -0.0077319587628865705,
+  "p": 0.9676032396760323
+ },
+ "tokens": {
+  "without": 82839,
+  "with": 96567.56,
+  "middle": [
+   76200,
+   94513
+  ],
+  "change": 0.16572580547809612,
+  "p": 0.030596940305969402
+ },
+ "cost": {
+  "without": 0.004434958399999999,
+  "with": 0.0047331276,
+  "middle": [
+   0.004140980000000001,
+   0.0048242400000000005
+  ],
+  "change": 0.06723156636598904,
+  "p": 0.1558844115588441
+ },
+ "seconds": {
+  "without": 20.804679999999998,
+  "with": 22.337159999999994,
+  "middle": [
+   21.329,
+   22.82
+  ],
+  "change": 0.0736603494982857,
+  "p": 0.0964903509649035
+ },
+ "arms": {
+  "without": [
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0037609700000000006,
+    "seconds": 17.301,
+    "tokens": 74550
+   },
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.00413773,
+    "seconds": 18.771,
+    "tokens": 75828
+   },
+   {
+    "pass": true,
+    "turns": 25,
+    "calls": 24,
+    "cost": 0.004981480000000001,
+    "seconds": 21.766,
+    "tokens": 82044
+   },
+   {
+    "pass": true,
+    "turns": 25,
+    "calls": 24,
+    "cost": 0.00544425,
+    "seconds": 22.896,
+    "tokens": 116127
+   },
+   {
+    "pass": true,
+    "turns": 21,
+    "calls": 20,
+    "cost": 0.00520887,
+    "seconds": 24.602,
+    "tokens": 114488
+   },
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.0038841500000000003,
+    "seconds": 17.684,
+    "tokens": 75355
+   },
+   {
+    "pass": true,
+    "turns": 10,
+    "calls": 9,
+    "cost": 0.0038441100000000004,
+    "seconds": 18.076,
+    "tokens": 75494
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0041383900000000005,
+    "seconds": 22.517,
+    "tokens": 90968
+   },
+   {
+    "pass": true,
+    "turns": 10,
+    "calls": 9,
+    "cost": 0.0036533000000000004,
+    "seconds": 21.295,
+    "tokens": 74481
+   },
+   {
+    "pass": true,
+    "turns": 24,
+    "calls": 23,
+    "cost": 0.00533673,
+    "seconds": 25.208,
+    "tokens": 93743
+   },
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.0040085,
+    "seconds": 18.125,
+    "tokens": 75442
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.00384187,
+    "seconds": 20.775,
+    "tokens": 75442
+   },
+   {
+    "pass": true,
+    "turns": 25,
+    "calls": 24,
+    "cost": 0.005224930000000001,
+    "seconds": 22.764,
+    "tokens": 97959
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.00360523,
+    "seconds": 17.31,
+    "tokens": 59896
+   },
+   {
+    "pass": true,
+    "turns": 22,
+    "calls": 21,
+    "cost": 0.00479341,
+    "seconds": 23.821,
+    "tokens": 67447
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.00439692,
+    "seconds": 23.706,
+    "tokens": 76943
+   },
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.00397142,
+    "seconds": 17.482,
+    "tokens": 75978
+   },
+   {
+    "pass": true,
+    "turns": 23,
+    "calls": 22,
+    "cost": 0.004836890000000001,
+    "seconds": 20.938,
+    "tokens": 79959
+   },
+   {
+    "pass": true,
+    "turns": 22,
+    "calls": 21,
+    "cost": 0.005067510000000001,
+    "seconds": 21.693,
+    "tokens": 108546
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.0037389700000000003,
+    "seconds": 16.383,
+    "tokens": 74923
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.00388192,
+    "seconds": 17.863,
+    "tokens": 74956
+   },
+   {
+    "pass": true,
+    "turns": 22,
+    "calls": 21,
+    "cost": 0.004804640000000001,
+    "seconds": 22.142,
+    "tokens": 76390
+   },
+   {
+    "pass": true,
+    "turns": 24,
+    "calls": 23,
+    "cost": 0.00528402,
+    "seconds": 22.14,
+    "tokens": 97704
+   },
+   {
+    "pass": true,
+    "turns": 12,
+    "calls": 11,
+    "cost": 0.004140980000000001,
+    "seconds": 21.329,
+    "tokens": 76200
+   },
+   {
+    "pass": true,
+    "turns": 21,
+    "calls": 20,
+    "cost": 0.00488677,
+    "seconds": 23.53,
+    "tokens": 80112
+   }
+  ],
+  "with": [
+   {
+    "pass": true,
+    "turns": 9,
+    "calls": 8,
+    "cost": 0.0036114500000000004,
+    "seconds": 16.071,
+    "tokens": 76589
+   },
+   {
+    "pass": true,
+    "turns": 22,
+    "calls": 21,
+    "cost": 0.00555099,
+    "seconds": 24.895,
+    "tokens": 117630
+   },
+   {
+    "pass": true,
+    "turns": 8,
+    "calls": 7,
+    "cost": 0.00348988,
+    "seconds": 16.24,
+    "tokens": 64578
+   },
+   {
+    "pass": true,
+    "turns": 23,
+    "calls": 22,
+    "cost": 0.00532584,
+    "seconds": 24.689,
+    "tokens": 126923
+   },
+   {
+    "pass": true,
+    "turns": 19,
+    "calls": 18,
+    "cost": 0.004616770000000001,
+    "seconds": 22.82,
+    "tokens": 69215
+   },
+   {
+    "pass": true,
+    "turns": 10,
+    "calls": 9,
+    "cost": 0.0040536800000000005,
+    "seconds": 20.104,
+    "tokens": 66633
+   },
+   {
+    "pass": true,
+    "turns": 8,
+    "calls": 7,
+    "cost": 0.00363864,
+    "seconds": 20.878,
+    "tokens": 64471
+   },
+   {
+    "pass": true,
+    "turns": 21,
+    "calls": 20,
+    "cost": 0.00504262,
+    "seconds": 27.103,
+    "tokens": 112925
+   },
+   {
+    "pass": true,
+    "turns": 9,
+    "calls": 8,
+    "cost": 0.00390945,
+    "seconds": 18.362,
+    "tokens": 65809
+   },
+   {
+    "pass": true,
+    "turns": 22,
+    "calls": 21,
+    "cost": 0.0048242400000000005,
+    "seconds": 25.279,
+    "tokens": 94513
+   },
+   {
+    "pass": true,
+    "turns": 20,
+    "calls": 19,
+    "cost": 0.00466159,
+    "seconds": 21.576,
+    "tokens": 85190
+   },
+   {
+    "pass": true,
+    "turns": 8,
+    "calls": 7,
+    "cost": 0.00367134,
+    "seconds": 18.258,
+    "tokens": 65043
+   },
+   {
+    "pass": true,
+    "turns": 21,
+    "calls": 20,
+    "cost": 0.0051998,
+    "seconds": 24.917,
+    "tokens": 114253
+   },
+   {
+    "pass": true,
+    "turns": 21,
+    "calls": 20,
+    "cost": 0.00513567,
+    "seconds": 26.174,
+    "tokens": 114740
+   },
+   {
+    "pass": true,
+    "turns": 23,
+    "calls": 22,
+    "cost": 0.00514587,
+    "seconds": 23.248,
+    "tokens": 115354
+   },
+   {
+    "pass": true,
+    "turns": 25,
+    "calls": 24,
+    "cost": 0.005967350000000001,
+    "seconds": 26.957,
+    "tokens": 116002
+   },
+   {
+    "pass": true,
+    "turns": 23,
+    "calls": 22,
+    "cost": 0.005757449999999999,
+    "seconds": 24.542,
+    "tokens": 134841
+   },
+   {
+    "pass": true,
+    "turns": 23,
+    "calls": 22,
+    "cost": 0.00586663,
+    "seconds": 27.568,
+    "tokens": 135223
+   },
+   {
+    "pass": true,
+    "turns": 11,
+    "calls": 10,
+    "cost": 0.00449275,
+    "seconds": 21.718,
+    "tokens": 83765
+   },
+   {
+    "pass": true,
+    "turns": 21,
+    "calls": 20,
+    "cost": 0.0054858699999999995,
+    "seconds": 24.63,
+    "tokens": 115874
+   },
+   {
+    "pass": true,
+    "turns": 9,
+    "calls": 8,
+    "cost": 0.0038675999999999997,
+    "seconds": 17.332,
+    "tokens": 65241
+   },
+   {
+    "pass": true,
+    "turns": 13,
+    "calls": 12,
+    "cost": 0.00511237,
+    "seconds": 22.52,
+    "tokens": 128034
+   },
+   {
+    "pass": true,
+    "turns": 9,
+    "calls": 8,
+    "cost": 0.00377833,
+    "seconds": 17.557,
+    "tokens": 77675
+   },
+   {
+    "pass": true,
+    "turns": 23,
+    "calls": 22,
+    "cost": 0.006070610000000001,
+    "seconds": 25.847,
+    "tokens": 137381
+   },
+   {
+    "pass": true,
+    "turns": 9,
+    "calls": 8,
+    "cost": 0.004051399999999999,
+    "seconds": 19.144,
+    "tokens": 66287
+   }
+  ]
+ }
+}

@@ -50,6 +50,32 @@ The first version passed its tests. Then it read 327 real Claude Code sessions (
 - It stored 933 procedures, of which 21 had strong proof. Agents usually run `npm test | tail`, which hides the exit code. Some failed tests looked like passes. Sikka now reads the test summary, and strong proof rose to 136 of 645 stored.
 - The meaning model scored "fix the failing auth test" against "fix the failing payment test" at 0.57, but a true match at 0.41. So meaning alone never hands anything over.
 
+## The dashboard, compared
+
+Their live dashboard needs an account, and we did not try to get in. These public sources show it: the [launch post](https://www.ycombinator.com/launches/U2j-memorable-graph-procedural-memory-for-ai-agents-stop-re-teaching-your-agents) (a clip of the home and detail screens), the launch film on their [home page](https://www.memorable.sh) (the graph with a lit route), and the docs. We matched what each screen does. The look is our own: road signs and road maps.
+
+| Seen in theirs | In Sikka |
+|---|---|
+| Total, step count, and the newest 50 | Memory page |
+| "Describe the task" box with a recall button | Memory page, plus "Build a plan" |
+| List with status, steps and age | Memory page |
+| Network of tasks and shared items: hover, drag, zoom, open | Memory page, Network |
+| Step lines, "reused in N", a route that lights up | Memory page, Roads |
+| Recalled, helped, clean steps, tool calls | Procedure page |
+| Why it was admitted, and how recall can reach it | Procedure page |
+| Steps with repeats and exit status | Procedure page, plus why each step was cut |
+| Savings per run, including runs without a gain | Results page |
+| Connect page | Connect page. No key is needed. |
+| Full prompt text | Not kept. Sikka stores the first line only, for privacy. |
+| A model as judge of what to admit | Not used. Sikka asks for proof instead. |
+| Account, team, billing | Not built. Sikka is local. |
+
+Screens that no public source shows may exist, and would be missing here.
+
+## Benchmarks
+
+See [BENCHMARKS.md](BENCHMARKS.md).
+
 ## Similar projects
 
 | Project | What it keeps | Compared with Sikka |

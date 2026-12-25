@@ -26,10 +26,18 @@ function edges(procs) {
   return out
 }
 
+/** Results of our own benchmark runs, if there are any. */
+function bench() {
+  const dir = fileURLToPath(new URL('../bench/results/', import.meta.url)), read = f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))
+  if (!fs.existsSync(dir)) return { agent: [] }
+  const files = fs.readdirSync(dir)
+  return { retrieval: files.includes('retrieval.json') ? read('retrieval.json') : null, agent: files.filter(f => /^agent-.*\.json$/.test(f)).sort().map(f => { const { arms, ...r } = read(f); return r }) }
+}
+
 function state(store, sample) {
   const procs = store.procedures(), runs = store.runs().map(({ steps, ...r }) => ({ ...r, cut: steps.filter(s => !s.kept).length }))
   return { sample, consent: store.consent, holdout: store.holdout, hooks: hooksInstalled(), home: store.dir.replace(process.env.HOME, '~'), rules: { ...RULES, minUses: MIN_USES }, model: MODEL,
-    procedures: procs.map(plain), runs, edges: edges(procs), savings: savings(runs) }
+    procedures: procs.map(plain), runs, edges: edges(procs), savings: savings(runs), bench: bench() }
 }
 
 async function api(store, sample, req, body) {
