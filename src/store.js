@@ -84,12 +84,14 @@ export class Store {
     const rows = this.db.prepare(`SELECT * FROM procedures ${project ? 'WHERE project=?' : ''} ORDER BY updated DESC`).all(...(project ? [project] : []))
     const uses = new Map(this.db.prepare(`SELECT c.procedure_id id, count(*) recalled, sum(r.outcome='passed') passes, sum(r.outcome='failed') fails
       FROM recalls c LEFT JOIN runs r ON r.session=c.session AND r.task_key=c.task_key WHERE c.arm='memory' GROUP BY 1`).all().map(u => [u.id, u]))
+    const seen = new Map(this.db.prepare('SELECT procedure_id id, count(*) n FROM runs WHERE procedure_id IS NOT NULL GROUP BY 1').all().map(r => [r.id, r.n]))
     return rows.map(r => {
       const u = uses.get(r.id) || {}, passes = u.passes || 0, fails = u.fails || 0
       const p = {
         id: r.id, project: r.project, root: r.root, taskKey: r.task_key, title: r.title, kept: JSON.parse(r.kept), needs: JSON.parse(r.needs), writes: JSON.parse(r.writes), makes: JSON.parse(r.makes),
         verify: r.verify, proof: r.proof, proofNote: r.proof_note, sourceRun: r.source_run, created: r.created, updated: r.updated,
         vector: r.vector ? new Float32Array(r.vector.slice().buffer) : null, recalled: u.recalled || 0, passes, fails, trust: (passes + 1) / (passes + fails + 2),
+        seen: seen.get(r.id) || 0, proven: r.proof === 'strong' || (seen.get(r.id) || 0) >= 2 || passes > 0,
         missing: [], retired: passes + fails >= MIN_USES && fails > passes ? `Retired: ${fails} of ${passes + fails} later runs failed.` : '',
       }
       if (r.root && fs.existsSync(r.root)) p.missing = p.writes.filter(f => !f.startsWith('~') && !fs.existsSync(path.resolve(r.root, f)))

@@ -27,7 +27,7 @@ function edges(procs) {
 }
 
 function state(store, sample) {
-  const procs = store.procedures(), runs = store.runs()
+  const procs = store.procedures(), runs = store.runs().map(({ steps, ...r }) => ({ ...r, cut: steps.filter(s => !s.kept).length }))
   return { sample, consent: store.consent, holdout: store.holdout, hooks: hooksInstalled(), home: store.dir.replace(process.env.HOME, '~'), rules: { ...RULES, minUses: MIN_USES }, model: MODEL,
     procedures: procs.map(plain), runs, edges: edges(procs), savings: savings(runs) }
 }
@@ -36,6 +36,7 @@ async function api(store, sample, req, body) {
   const at = req.method + ' ' + req.url
   const need = k => { if (typeof body[k] !== 'string' || !body[k].trim()) throw Object.assign(new Error(`"${k}" must be text.`), { status: 400 }); return body[k] }
   if (at === 'GET /api/state') return state(store, sample)
+  if (at === 'POST /api/run') { const r = store.runs().find(r => r.id === need('id')); if (!r) throw Object.assign(new Error('No run has that id.'), { status: 404 }); return r }
   if (at === 'POST /api/recall') {
     const r = await recall(store, need('task'), { project: body.project || null, all: true, meaning: 'always' })
     return { ...r, use: r.use?.proc.id ?? null, text: r.use ? render(r.use.proc) : '', hits: r.hits.map(({ proc, ...h }) => ({ ...h, id: proc.id, title: proc.title, project: proc.project })) }

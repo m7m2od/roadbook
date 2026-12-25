@@ -28,7 +28,7 @@ export function commonFiles(procs) {
 /** Of several ways to do one task, the most trusted wins, then the shortest, then the newest. */
 export function preferred(procs) {
   const best = new Map()
-  const better = (a, b) => (b.trust - a.trust) || (a.kept.length - b.kept.length) || (b.updated - a.updated)
+  const better = (a, b) => (b.proven - a.proven) || (b.trust - a.trust) || (a.kept.length - b.kept.length) || (b.updated - a.updated)
   for (const p of procs) { const k = p.project + '\n' + p.taskKey; if (!best.has(k) || better(p, best.get(k)) < 0) best.set(k, p) }
   return [...best.values()]
 }
@@ -59,6 +59,7 @@ function judge(r) {
   const p = r.proc
   if (p.retired) return say('skip', p.retired)
   if (p.missing.length) return say('skip', `A file it changed no longer exists: ${p.missing[0]}`)
+  if (!p.proven) return say('suggest', 'The proof is weak, and it has worked only once. It is handed over automatically after it works a second time.')
   if (r.same) return say('use', 'Same task, word for word.')
   if (r.lexical >= RULES.lexicalUse) return say('use', `Strong word match: ${r.specific.join(', ')}.`)
   if (r.exact && r.specific.length) return say('use', `The task names ${r.exact}, and shares: ${r.specific.join(', ')}.`)
@@ -81,7 +82,7 @@ export function render(p) {
     p.needs.some(n => !p.writes.includes(n)) && `Read first: ${listing(p.needs.filter(n => !p.writes.includes(n)), 4)}`,
     other.length && `Commands run: ${other.slice(0, 4).map(c => line(c, 120)).join(' ; ')}`,
     `${p.proof === 'strong' ? 'Proved by' : 'Last command (weak proof)'}: ${line(p.verify)}`,
-    `Later runs with this record: ${p.passes} passed, ${p.fails} failed`,
+    p.passes + p.fails > 0 && `Later runs with this record: ${p.passes} passed, ${p.fails} failed`,
     '</sikka-memory>',
   ].filter(Boolean).join('\n')
 }

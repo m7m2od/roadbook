@@ -1,5 +1,6 @@
 // Reads a Claude Code transcript. The format is internal to Claude Code and can change, so unknown lines are ignored.
 import fs from 'node:fs'
+import { readSummary } from './extract.js'
 import { isVague } from './recall.js'
 
 // USD per million tokens: input, 5 minute cache write, 1 hour cache write, cache read, output.
@@ -43,6 +44,10 @@ export function readTranscript(file) {
         if (!call) continue
         call.result = { ok: b.is_error !== true }
         if (l.toolUseResult?.type === 'create') call.result.created = true
+        // Only pass or fail is kept from the output, never the output itself.
+        const out = typeof b.content === 'string' ? b.content : (b.content || []).map(c => c.text || '').join('\n')
+        const summary = call.input?.command ? readSummary(out) : null
+        if (summary !== null) call.result.summary = summary
         // A command moved to the background has no result yet.
         if (l.toolUseResult?.backgroundTaskId) call.result = {}
       }

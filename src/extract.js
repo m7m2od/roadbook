@@ -12,7 +12,7 @@ const TOOL_CLASS = {
   webfetch: 'browse', websearch: 'browse', navigate: 'browse',
 }
 const RUNNER = String.raw`(?:(?:npx|bunx|uvx|pnpm|yarn|bun|npm|uv|poetry|python3?|node|time|env|exec|run|-m|-s|--silent|--)\s+)*`
-const CHECK = new RegExp(`^${RUNNER}(?:test|tests|t|pytest|unittest|jest|vitest|mocha|playwright|tsc|eslint|ruff|mypy|pyright|biome|lint|typecheck|type-check|check|build|verify|ctest|rspec|phpunit|shellcheck|--test)(?=$|[\\s:.])`)
+const CHECK = new RegExp(`^${RUNNER}(?:[\\w-]+:)*(?:test|tests|t|pytest|unittest|jest|vitest|mocha|playwright|tsc|eslint|ruff|mypy|pyright|biome|lint|typecheck|type-check|check|build|verify|ctest|rspec|phpunit|shellcheck|--test)(?=$|[\\s:.])`)
 const CHECK_SUB = /^(?:cargo (?:test|build|check|clippy)|go (?:test|build|vet)|make(?: \S*(?:test|check|build|lint)\S*)?$|(?:\.\/)?gradlew? .*(?:test|build|check)|mvn .*(?:test|verify|package)|swift (?:test|build)|dotnet (?:test|build)|nginx -t|terraform (?:validate|plan)|xcodebuild|(?:ba)?sh \S*(?:test|check|verify)\S*|(?:\.\/|\S+\/)\S*(?:test|check|verify)\S*)/
 const READ = /^(?:cat|head|tail|less|nl|wc|stat|file|jq|sed -n|awk)\b/
 const LOOK = /^(?:grep|rg|find|fd|ls|tree|which|pwd|echo|printf|cd|sleep|true|export|set|source|type|date|du|df|ps|git (?:log|status|diff|show|branch|blame|rev-parse|remote|fetch|stash list|worktree list)|gh (?:pr|issue|run) (?:view|list|checks))\b/
@@ -58,7 +58,7 @@ export function toStep(call, seq, root) {
   const input = call.input && typeof call.input === 'object' ? call.input : {}
   const name = String(call.name || 'tool').slice(0, 80)
   const r = call.result || {}
-  const ok = typeof r.ok === 'boolean' ? r.ok : Number.isInteger(r.exit_code) ? r.exit_code === 0 : null
+  let ok = typeof r.ok === 'boolean' ? r.ok : Number.isInteger(r.exit_code) ? r.exit_code === 0 : null
   const command = typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : ''
   const file = [input.file_path, input.path, input.notebook_path].find(v => typeof v === 'string') || ''
   let cls = TOOL_CLASS[name.toLowerCase().split('__').at(-1)]
@@ -71,6 +71,8 @@ export function toStep(call, seq, root) {
     cls = c.cls; hidden = c.hidden; writes = c.writes
     if (writes.length && RANK[cls] < 2) cls = 'write'
   }
+  // The exit code is hidden, but the printed summary still shows the result.
+  if (cls === 'check' && hidden && typeof r.summary === 'boolean') { ok = r.summary; hidden = false }
   cls ||= input.url ? 'browse' : input.pattern || input.query ? 'search' : file ? 'read' : 'other'
   // Inside the project nothing is temporary, even if the project itself lives in a temp folder.
   const lasting = p => !isTemp(relative(p, root))
@@ -79,6 +81,15 @@ export function toStep(call, seq, root) {
   return { seq, tool: name, class: cls, target, ok, hidden, writes: writes.filter(lasting).map(clean), made: made.map(clean), temp: writes.length > 0 && !writes.some(lasting), kept: true, why: '', times: 1 }
 }
 
+/** Reads a test summary such as "3 passed, 1 failed". Returns true, false, or null when there is no clear summary. */
+export function readSummary(output) {
+  const t = String(output).replace(/\x1b\[[0-9;]*m/g, '').slice(-6000)
+  if (/\b[1-9]\d* (?:tests? )?(?:failed|failures?|failing|errors?)\b|(?:^|\n)\W*fail(?:ed|ures?)?:? [1-9]|(?:failures|errors)=[1-9]|\bFound [1-9]\d* errors?\b|\berror TS\d+|test result: FAILED|(?:^|\n)FAIL\b|BUILD FAILED/i.test(t)) return false
+  if (/\b[1-9]\d* (?:tests? )?pass(?:ed|ing)\b|(?:^|\n)\W*pass [1-9]|test result: ok|All checks passed|(?:^|\n)OK\b|(?:^|\n)Success: no issues|BUILD SUCCE|Found 0 errors|(?:^|\n)ok\s+\S+\s+[\d.]+s/i.test(t)) return true
+  return null
+}
+
+const MAX_STEPS = 60
 const HIDDEN = 'The exit code belongs to a later command in the same line, so a failure could be hidden.'
 
 /** Returns { steps, kept, outcome, refused, verify, proof, needs, writes, makes, signature } */
@@ -101,6 +112,8 @@ export function extract(calls, root = '') {
     if (!proofStep) { refused = changed ? 'Files were changed, but no command proved the result afterwards.' : 'No command finished cleanly.'; proof = '' }
   }
 
+  if (!refused && !changed && proofStep.hidden) { refused = 'No file was changed, and the exit code of the last command was hidden. Nothing shows what was achieved.'; proofStep = null; proof = '' }
+
   const seen = new Map()
   for (const s of steps) {
     const key = s.class + '\n' + s.target
@@ -120,6 +133,7 @@ export function extract(calls, root = '') {
     for (const w of s.writes) { if (s.made.includes(w) && !needs.has(w)) makes.add(w); done.add(w) }
   }
   const kept = steps.filter(s => s.kept)
+  if (!refused && kept.length > MAX_STEPS) refused = `It has ${kept.length} different steps. That is several tasks in one, not one procedure.`
   return {
     steps, kept, refused, proof,
     outcome: !refused ? 'passed' : lastCheck?.ok === false ? 'failed' : 'unknown',
