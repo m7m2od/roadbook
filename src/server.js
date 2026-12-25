@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
@@ -41,7 +42,7 @@ function state(store, sample) {
     const pair = r.arm === 'memory' && r.outcome === 'passed' && worth.pairs.find(p => p.id === r.recalled_id)
     if (pair) r.saved = Object.fromEntries(['calls', 'tokens', 'cost'].map(k => [k, pair[k][0] === null || r[k] === null ? null : pair[k][0] - r[k]]))
   }
-  return { version: store.version(), sample, consent: store.consent, holdout: store.holdout, hooks: hooksInstalled(), home: store.dir.replace(process.env.HOME, '~'), rules: { ...RULES, minUses: MIN_USES }, model: MODEL,
+  return { version: store.version(), sample, consent: store.consent, holdout: store.holdout, hooks: hooksInstalled(), home: store.dir.replace(process.env.HOME, '~'), rules: { ...RULES, minUses: MIN_USES }, model: MODEL, policy: store.policy, retention: store.retention, exclude: store.exclude, audit: store.audit(30),
     procedures: procs.map(plain), runs, edges: edges(procs), savings: worth, bench: bench() }
 }
 
@@ -59,11 +60,11 @@ async function api(store, sample, req, body) {
     const c = await plan(store, firstLine(need('task')), project, root)
     return { ...c, text: renderChain(c), steps: c.steps.map(s => ({ ...s, proc: undefined, id: s.proc.id, title: s.proc.title, verify: s.proc.verify, writes: s.proc.writes })) }
   }
-  if (at === 'POST /api/consent') { if (!['on', 'read-only', 'off'].includes(body.consent)) throw Object.assign(new Error('Unknown choice.'), { status: 400 }); store.set('consent', body.consent); return { consent: body.consent } }
+  if (at === 'POST /api/consent') { if (!['on', 'read-only', 'off'].includes(body.consent)) throw Object.assign(new Error('Unknown choice.'), { status: 400 }); store.set('consent', body.consent); store.note('Memory setting', body.consent); return { consent: body.consent } }
   if (at === 'GET /api/version') return { version: store.version() }
-  if (at === 'POST /api/mark') { if (!['pinned', 'paused', ''].includes(body.mark)) throw Object.assign(new Error('Unknown choice.'), { status: 400 }); store.mark(need('id'), body.mark); return { mark: body.mark } }
-  if (at === 'POST /api/holdout') { if (!(body.share >= 0 && body.share <= 0.5)) throw Object.assign(new Error('Choose a share from 0 to 0.5.'), { status: 400 }); store.set('holdout', body.share); return { holdout: body.share } }
-  if (at === 'POST /api/remove') return { removed: store.remove(need('id')) }
+  if (at === 'POST /api/mark') { if (!['pinned', 'paused', ''].includes(body.mark)) throw Object.assign(new Error('Unknown choice.'), { status: 400 }); store.mark(need('id'), body.mark); store.note(body.mark === 'pinned' ? 'Pinned' : body.mark === 'paused' ? 'Paused' : 'Pin or pause removed'); return { mark: body.mark } }
+  if (at === 'POST /api/holdout') { if (!(body.share >= 0 && body.share <= 0.5)) throw Object.assign(new Error('Choose a share from 0 to 0.5.'), { status: 400 }); store.set('holdout', body.share); store.note('Share held back', `${Math.round(body.share * 100)}%`); return { holdout: body.share } }
+  if (at === 'POST /api/remove') { const removed = store.remove(need('id')); if (removed) store.note('Procedure removed'); return { removed } }
   // The two endpoints other tools can call. "extract" stores nothing, "ingest" stores the run if learning is on.
   if (at === 'POST /v1/extract' || at === 'POST /v1/ingest') {
     need('session_id'); need('task_description')
@@ -76,7 +77,12 @@ async function api(store, sample, req, body) {
   throw Object.assign(new Error('Not found.'), { status: 404 })
 }
 
+/** One key for each memory folder. Without it, another user of the same computer could read the dashboard. */
+export function accessKey(store) { let k = store.get('key'); if (!k) { k = randomBytes(24).toString('hex'); store.set('key', k) } return k }
+const same = (a, b) => { const x = Buffer.from(String(a ?? '')), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y) }
+
 export function serve(store, { port = 4747, sample = false } = {}) {
+  const key = sample ? null : accessKey(store) // invented data needs no lock
   const server = http.createServer(async (req, res) => {
     const send = (status, type, data) => { res.writeHead(status, { 'content-type': type, 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); res.end(data) }
     const json = (status, data) => send(status, 'application/json; charset=utf-8', JSON.stringify(data))
@@ -85,7 +91,14 @@ export function serve(store, { port = 4747, sample = false } = {}) {
       const own = [`127.0.0.1:${server.address().port}`, `localhost:${server.address().port}`]
       if (!own.includes(req.headers.host)) return json(403, { error: 'Wrong host.' })
       if (req.headers.origin && !own.some(h => req.headers.origin === 'http://' + h)) return json(403, { error: 'Wrong origin.' })
+      const cookie = `sikka-${server.address().port}`, url = new URL(req.url, 'http://x')
+      if (key && url.pathname === '/' && url.searchParams.has('key')) {
+        if (!same(url.searchParams.get('key'), key)) return send(403, 'text/plain', 'That link is not valid. Run "sikka dash" and open the link it prints.')
+        res.writeHead(303, { location: '/', 'set-cookie': `${cookie}=${key}; HttpOnly; SameSite=Strict; Path=/`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); return res.end()
+      }
       if (/^\/(api|v1)\//.test(req.url)) {
+        const given = req.headers.authorization?.replace(/^Bearer /, '') || req.headers.cookie?.split(/; */).find(c => c.startsWith(cookie + '='))?.slice(cookie.length + 1)
+        if (key && !same(given, key)) return json(401, { error: 'This dashboard is locked. Run “sikka dash” and open the link it prints.' })
         let body = {}
         if (req.method === 'POST') {
           if (!/^application\/json/.test(req.headers['content-type'] || '')) return json(415, { error: 'Send JSON.' })

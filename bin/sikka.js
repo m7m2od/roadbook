@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { text as readAll } from 'node:stream/consumers'
@@ -8,7 +9,8 @@ import { embed, load } from '../src/embed.js'
 import { render, renderChain } from '../src/recall.js'
 import { onPrompt, plan, recall, record } from '../src/service.js'
 import { AGENTS, hooks, hooksInstalled } from '../src/setup.js'
-import { home, projectOf, Store } from '../src/store.js'
+import { POLICY_FILE } from '../src/policy.js'
+import { home, projectOf, restore, Store, wipe } from '../src/store.js'
 import { readTranscript } from '../src/transcript.js'
 
 const HELP = `sikka - remembers how your coding agent finished a task
@@ -31,19 +33,29 @@ Memory
   list [--all]          list procedures of this project, or of all projects
   prune <id> | --stale | --retired [--dry-run]
 
+Your data
+  backup <file>         write a copy of the memory
+  restore <file>        put a copy back (the current memory is kept beside it)
+  retention <days | 0>  remove what is older than this many days (0 keeps everything)
+  exclude <folder> [--remove]   never learn or recall in this folder
+  audit                 list changes that people made to the memory
+  wipe --yes            delete the whole memory
+
 Look inside
   dash [--port 4747]    open the dashboard
   demo                  open the dashboard with invented sample data
+  key                   print the key that other programs need to use the dashboard address
   status                show what is on and what is stored
   mcp                   read-only MCP server over stdio
 `
-const { values: opt, positionals: [cmd, ...args] } = parseArgs({ allowPositionals: true, options: { all: { type: 'boolean' }, remove: { type: 'boolean' }, stale: { type: 'boolean' }, retired: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, json: { type: 'boolean' }, port: { type: 'string' }, help: { type: 'boolean', short: 'h' } } })
+const { values: opt, positionals: [cmd, ...args] } = parseArgs({ allowPositionals: true, options: { all: { type: 'boolean' }, remove: { type: 'boolean' }, stale: { type: 'boolean' }, retired: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, json: { type: 'boolean' }, port: { type: 'string' }, help: { type: 'boolean', short: 'h' }, yes: { type: 'boolean' }, version: { type: 'boolean', short: 'v' } } })
 const say = console.log, fail = m => { console.error(m); process.exitCode = 1 }
 
 async function openDash(store, sample = false) {
-  const { serve } = await import('../src/server.js')
+  const { accessKey, serve } = await import('../src/server.js')
   const server = await serve(store, { port: Number(opt.port ?? 4747), sample })
-  say(`${sample ? 'Sample data. ' : ''}Dashboard: http://127.0.0.1:${server.address().port}   (Ctrl+C stops it)`)
+  say(`${sample ? 'Sample data. ' : ''}Dashboard: http://127.0.0.1:${server.address().port}${sample ? '' : `/?key=${accessKey(store)}`}   (Ctrl+C stops it)`)
+  for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => { server.closeAllConnections(); server.close(() => { store.close(); process.exit(0) }) })
 }
 async function getModel() {
   say('Getting the engine from npm and the model from huggingface.co, about 500 MB on disk. None of your data is sent.')
@@ -61,16 +73,16 @@ async function hook() {
       if (additionalContext) say(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext } }))
     } else if (e.hook_event_name === 'Stop' && store.consent === 'on') for (const t of readTranscript(e.transcript_path)) await record(store, t)
   } catch (err) {
-    try { fs.appendFileSync(path.join(home(), 'hook-errors.log'), `${new Date().toISOString()} ${err.stack}\n`, { mode: 0o600 }) } catch {}
+    try { const log = path.join(home(), 'hook-errors.log'); if (fs.existsSync(log) && fs.statSync(log).size > 1e6) fs.rmSync(log); fs.appendFileSync(log, `${new Date().toISOString()} ${err.stack}\n`, { mode: 0o600 }) } catch {}
   }
 }
 
 const commands = {
   hook,
-  start() { say(`Hooks added to ${hooks(true)}`); store().set('consent', 'on'); say('Learning is on. New Claude Code sessions are remembered.\nNext: "sikka backfill" learns from old sessions, "sikka dash" opens the map, and "sikka model" adds matching by meaning.') },
-  enable() { store().set('consent', 'on'); say('Learning is on. Finished tasks are stored on this machine only.') },
-  disable() { store().set('consent', 'read-only'); say('Learning is off. Recall still works.') },
-  forget() { store().set('consent', 'off'); say('Learning and recall are off. Stored data was not deleted.') },
+  start() { say(`Hooks added to ${hooks(true)}`); setConsent('on'); say('Learning is on. New Claude Code sessions are remembered.\nNext: "sikka backfill" learns from old sessions, "sikka dash" opens the map, and "sikka model" adds matching by meaning.') },
+  enable() { setConsent('on'); say('Learning is on. Finished tasks are stored on this machine only.') },
+  disable() { setConsent('read-only'); say('Learning is off. Recall still works.') },
+  forget() { setConsent('off'); say('Learning and recall are off. Stored data was not deleted.') },
   hooks() { say(`Hooks ${opt.remove ? 'removed from' : 'added to'} ${hooks(!opt.remove)}`) },
   model: getModel,
   'agents-md': () => say(AGENTS),
@@ -103,9 +115,16 @@ const commands = {
   list() { const ps = store().procedures(opt.all ? null : project); if (opt.json) return say(JSON.stringify(ps.map(({ vector, ...p }) => p), null, 2)); for (const p of ps) say(`${p.id}\n  ${p.title}\n  recalled ${p.recalled}, later runs: ${p.passes} passed, ${p.fails} failed${p.retired ? '. ' + p.retired : ''}${p.missing.length ? '. File missing: ' + p.missing[0] : ''}`); if (!ps.length) say('Nothing is stored for this project yet.') },
   prune() {
     const s = store(), ids = s.procedures().filter(p => args.includes(p.id) || (opt.stale && p.missing.length) || (opt.retired && p.retired)).map(p => p.id)
-    for (const id of ids) { if (!opt['dry-run']) s.remove(id); say(`${opt['dry-run'] ? 'Would remove' : 'Removed'} ${id}`) }
+    for (const id of ids) { if (!opt['dry-run']) { s.remove(id); s.note('Procedure removed') } say(`${opt['dry-run'] ? 'Would remove' : 'Removed'} ${id}`) }
     if (!ids.length) say('Nothing to remove.')
   },
+  backup() { if (!args[0]) return fail('Give a file name.'); store().backup(path.resolve(args[0])); store().note('Copy written'); say(`Copy written to ${args[0]}. It holds everything in the memory, so keep it private.`) },
+  restore() { if (!args[0]) return fail('Give a file name.'); const kept = restore(path.resolve(args[0])); store().note('Copy put back'); say(`Done. The earlier memory is in ${kept}`) },
+  retention() { const n = Number(args[0]); if (!args[0] || !Number.isInteger(n) || n < 0) return fail('Give a whole number of days, or 0 to keep everything.'); const s = store(); s.set('retention', n); s.note('Days to keep', n || 'no limit'); say(`${s.retention ? `Anything older than ${s.retention} days is removed.` : 'Nothing is removed by age.'} Removed now: ${s.expire()}`) },
+  exclude() { const s = store(), now = s.exclude; if (!args[0]) return say([...now, ...s.policy.exclude.map(f => `${f}   (administrator)`)].join('\n') || 'No folder is excluded.'); const f = path.resolve(args[0]), next = now.filter(x => x !== f); if (!opt.remove) next.push(f); s.set('exclude', JSON.stringify(next)); s.note(opt.remove ? 'Folder allowed again' : 'Folder excluded'); say(`${opt.remove ? 'Allowed again' : 'Excluded'}: ${f}${opt.remove ? '' : '\nWhat was stored before stays. Remove it with "sikka prune <id>".'}`) },
+  audit() { const rows = store().audit(1000); say(rows.map(r => `${new Date(r.at).toISOString()}  ${r.action}${r.detail ? ': ' + r.detail : ''}`).join('\n') || 'No changes yet.') },
+  wipe() { if (!opt.yes) return fail('This deletes the whole memory and cannot be undone. Run "sikka wipe --yes" to do it.'); wipe(); say('The memory is deleted. Copies made with "sikka backup" are not touched.') },
+  async key() { const { accessKey } = await import('../src/server.js'); say(accessKey(store())) },
   dash: () => openDash(store()),
   async demo() {
     const { loadSample } = await import('../src/sample.js')
@@ -115,10 +134,12 @@ const commands = {
     for (const p of s.procedures()) { const v = await embed(p.title); if (v) s.setVector(p.id, v) }
     await openDash(s, true)
   },
-  async status() { const s = store(), ps = s.procedures(); say(`Memory:      ${{ on: 'learning and recalling', 'read-only': 'recall only', off: 'off' }[s.consent]}\nHooks:       ${hooksInstalled() ? 'installed' : 'not installed (sikka hooks)'}\nMeaning:     ${await embed('test') ? 'ready' : 'no model (sikka model)'}\nProcedures:  ${ps.length} in ${new Set(ps.map(p => p.project)).size} projects\nStored in:   ${s.dir}`); const log = path.join(home(), 'hook-errors.log'); if (fs.existsSync(log)) say(`Hook errors: see ${log}`) },
+  async status() { const s = store(), ps = s.procedures(); say(`Memory:      ${{ on: 'learning and recalling', 'read-only': 'recall only', off: 'off' }[s.consent]}\nHooks:       ${hooksInstalled() ? 'installed' : 'not installed (sikka hooks)'}\nMeaning:     ${await embed('test') ? 'ready' : 'no model (sikka model)'}\nProcedures:  ${ps.length} in ${new Set(ps.map(p => p.project)).size} projects\nKept for:    ${s.retention ? s.retention + ' days' : 'no limit'}${s.policy.managed ? `\nRules:       set by your administrator in ${POLICY_FILE}` : ''}${s.policy.problem ? '\n' + s.policy.problem : ''}\nStored in:   ${s.dir}`); const log = path.join(home(), 'hook-errors.log'); if (fs.existsSync(log)) say(`Hook errors: see ${log}`) },
   async mcp() { const { serveMcp } = await import('../src/mcp.js'); await serveMcp(store()) },
 }
 let opened
+function setConsent(v) { const s = store(); s.set('consent', v); s.note('Memory setting', v); if (s.consent !== v) throw new Error(s.policy.problem || `Your administrator allows “${s.policy.learning}” at most.`) }
 const store = () => (opened ??= new Store())
 const project = projectOf(process.cwd()).project
-if (!cmd || opt.help || !commands[cmd]) { say(HELP); if (cmd && !opt.help) process.exitCode = 1 } else try { await commands[cmd]() } catch (e) { fail(e.code === 'EADDRINUSE' ? 'That port is in use. Try --port 4848.' : e.message) }
+if (opt.version) say(createRequire(import.meta.url)('../package.json').version)
+else if (!cmd || opt.help || !commands[cmd]) { say(HELP); if (cmd && !opt.help) process.exitCode = 1 } else try { await commands[cmd]() } catch (e) { fail(e.code === 'EADDRINUSE' ? 'That port is in use. Try --port 4848.' : e.message) }

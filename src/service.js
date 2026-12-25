@@ -32,7 +32,7 @@ export async function plan(store, task, project, root) {
 
 /** Runs before each prompt. Returns the text to hand over, or '' to stay silent. */
 export async function onPrompt(store, { session_id, prompt, cwd }) {
-  if (store.consent === 'off' || !prompt || isVague(firstLine(prompt))) return ''
+  if (store.consent === 'off' || !prompt || isVague(firstLine(prompt)) || store.excluded(cwd)) return ''
   const { project, root } = projectOf(cwd), t0 = performance.now()
   const except = new Set([...store.recalledIn(session_id), ...store.learnedIn(session_id)])
   const log = (procedure, arm, reason) => { if (store.consent === 'on') store.logRecall({ session: session_id, project, task: prompt, procedure, arm, reason, ms: performance.now() - t0 }) }

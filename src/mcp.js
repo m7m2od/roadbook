@@ -3,6 +3,7 @@ import readline from 'node:readline'
 import { renderChain, render } from './recall.js'
 import { plan, recall } from './service.js'
 import { projectOf } from './store.js'
+import pkg from '../package.json' with { type: 'json' }
 
 const MODERN = '2026-07-28', LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const str = (k, d) => ({ type: 'object', properties: { [k]: { type: 'string', description: d } }, required: [k] })
@@ -16,7 +17,7 @@ const TOOLS = [
 ].map(([name, description, inputSchema]) => ({ name, description, inputSchema, annotations: { readOnlyHint: true } }))
 
 async function call(store, name, a) {
-  if (store.consent === 'off') return 'Memory is switched off on this machine.'
+  if (store.consent === 'off' || store.excluded(process.cwd())) return 'Memory is switched off here.'
   const { project, root } = projectOf(process.cwd())
   if (name === 'sikka_recall') { const r = await recall(store, a.task, { project }); return r.use ? render(r.use.proc) : 'No match is close enough. Work as normal.' }
   if (name === 'sikka_show') { const p = store.procedures(project).find(p => p.id === a.id); if (!p) throw new Error('No procedure in this project has that id.'); return render(p) }
@@ -33,7 +34,7 @@ export async function handle(store, m) {
   if (m.id === undefined) return null
   if (modern && version !== MODERN) return bad(-32022, 'Unsupported protocol version', { supported: [MODERN], requested: version })
   switch (m.method) {
-    case 'initialize': return ok({ protocolVersion: LEGACY.includes(p.protocolVersion) ? p.protocolVersion : LEGACY[0], capabilities: { tools: {} }, serverInfo: { name: 'sikka', version: '0.1.0' } })
+    case 'initialize': return ok({ protocolVersion: LEGACY.includes(p.protocolVersion) ? p.protocolVersion : LEGACY[0], capabilities: { tools: {} }, serverInfo: { name: 'sikka', version: pkg.version } })
     case 'server/discover': return ok({ resultType: 'complete', supportedVersions: [MODERN], capabilities: { tools: {} }, ttlMs: 3600000, cacheScope: 'public' })
     case 'ping': return ok({})
     case 'tools/list': return ok({ ...extra, tools: TOOLS, ...cache })

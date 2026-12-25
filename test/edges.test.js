@@ -7,9 +7,12 @@ import path from 'node:path'
 import test from 'node:test'
 import { handle } from '../src/mcp.js'
 import { loadSample } from '../src/sample.js'
-import { serve } from '../src/server.js'
+import { readPolicy } from '../src/policy.js'
+import { scrub } from '../src/scrub.js'
+import { accessKey, serve } from '../src/server.js'
 import { BIN } from '../src/setup.js'
-import { Store } from '../src/store.js'
+import { onPrompt } from '../src/service.js'
+import { restore, Store, wipe } from '../src/store.js'
 import { readTranscript } from '../src/transcript.js'
 
 process.env.SIKKA_MODELS = '/nonexistent'
@@ -70,12 +73,20 @@ test('ingest, list and prune work from the command line', () => {
 test('the server answers this machine only', async t => {
   const store = new Store(tmp()); loadSample(store)
   const server = await serve(store, { port: 0 }), { port } = server.address(); t.after(() => server.close())
-  const ask = (method, url, { body, headers = {} } = {}) => new Promise((ok, no) => { const r = http.request({ host: '127.0.0.1', port, method, path: url, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers } }, async res => { let s = ''; for await (const c of res) s += c; ok({ status: res.statusCode, body: s }) }); r.on('error', no); r.end(body && JSON.stringify(body)) })
+  const key = accessKey(store), lock = { authorization: `Bearer ${key}` }
+  const ask = (method, url, { body, headers = lock } = {}) => new Promise((ok, no) => { const r = http.request({ host: '127.0.0.1', port, method, path: url, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers } }, async res => { let s = ''; for await (const c of res) s += c; ok({ status: res.statusCode, body: s, headers: res.headers }) }); r.on('error', no); r.end(body && JSON.stringify(body)) })
   const state = JSON.parse((await ask('GET', '/api/state')).body)
   assert.ok(state.procedures.length > 5 && state.edges.length >= 3)
-  assert.equal((await ask('GET', '/api/state', { headers: { host: 'evil.example' } })).status, 403)
-  assert.equal((await ask('POST', '/api/remove', { body: { id: 'x' }, headers: { origin: 'https://evil.example' } })).status, 403)
-  assert.equal((await ask('POST', '/api/remove', { body: { id: 'x' }, headers: { 'content-type': 'text/plain' } })).status, 415)
+  // Another user of this computer has no key.
+  for (const headers of [{}, { authorization: 'Bearer x' }, { cookie: `sikka-${port}=x` }]) for (const [m, u] of [['GET', '/api/state'], ['GET', '/api/version'], ['POST', '/v1/ingest']]) { const r = await ask(m, u, { headers }); assert.equal(r.status, 401); assert.doesNotMatch(r.body, new RegExp(key)) }
+  assert.equal((await ask('GET', '/?key=wrong', { headers: {} })).status, 403)
+  const open = await ask('GET', `/?key=${key}`, { headers: {} }), cookie = open.headers['set-cookie'][0]
+  assert.equal(open.status, 303); assert.match(cookie, /HttpOnly; SameSite=Strict/)
+  assert.equal((await ask('GET', '/api/state', { headers: { cookie: cookie.split(';')[0] } })).status, 200)
+  assert.doesNotMatch(JSON.stringify(state), new RegExp(key))
+  assert.equal((await ask('GET', '/api/state', { headers: { ...lock, host: 'evil.example' } })).status, 403)
+  assert.equal((await ask('POST', '/api/remove', { body: { id: 'x' }, headers: { ...lock, origin: 'https://evil.example' } })).status, 403)
+  assert.equal((await ask('POST', '/api/remove', { body: { id: 'x' }, headers: { ...lock, 'content-type': 'text/plain' } })).status, 415)
   assert.equal((await ask('GET', '/..%2fpackage.json')).status, 404)
   assert.equal((await ask('POST', '/v1/extract', { body: { session_id: 'a' } })).status, 400)
   const x = JSON.parse((await ask('POST', '/v1/extract', { body: { session_id: 'a', task_description: 'Rotate cert', tool_calls: [{ name: 'shell', input: { command: 'certbot renew' }, result: { exit_code: 0 } }] } })).body)
@@ -96,4 +107,52 @@ test('the package holds everything the program needs, and nothing private', asyn
   const [{ files }] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json'], { cwd: new URL('..', import.meta.url), encoding: 'utf8', shell: process.platform === 'win32' })), names = files.map(f => f.path)
   for (const f of ['bin/sikka.js', 'src/server.js', 'web/index.html', 'web/map.js', 'web/fonts/OFL-hostgrotesk.txt', 'bench/results/retrieval.json']) assert.ok(names.includes(f), f)
   assert.ok(!names.some(f => /\.db|judge-|^test|^dist|^site/.test(f)))
+})
+
+const done = (n, extra = {}) => ({ session_id: `s${n}`, task_description: `Repair parser module ${n}`, cwd: '/co/app', tool_calls: [{ name: 'Edit', input: { file_path: `/co/app/a${n}.js` }, result: { ok: true } }, { name: 'Bash', input: { command: 'npm test' }, result: { ok: true } }], ...extra })
+test('more kinds of secrets are removed, and normal commands are not changed', () => {
+  // Built from parts, so that secret scanners do not stop on this file.
+  const k = 'aB3dE5fG', bad = ['AIza' + k.repeat(5), `SG.${k.repeat(3)}.${k.repeat(5)}`, `AccountKey=${k.repeat(6)}==`, `curl -u bob:${k} https://x.y`, `curl --user "bob:${k}" https://x.y`, `mysql -p${k} -u root`, `redis-cli -h x -a ${k} ping`, `deploy ${k.repeat(5)}`, `PRIVATE_KEY=${k}`, 'pay 4242 4242 4242 4242']
+  for (const s of bad) assert.doesNotMatch(scrub(s), /aB3dE5fG|4242/, s)
+  for (const s of ['npm test -- auth', 'docker run -p 8080:80 nginx', 'git show 6f972d7c0b1a2d3e4f5061728394a5b6c7d8e9f0', 'mkdir -p src/deep/folder', 'src/components/UserProfileSettingsPageHeader2.test.tsx', 'sort -u names.txt', 'python -u run.py', 'id -u']) assert.equal(scrub(s), s)
+})
+test('administrator rules win, and a broken rule file switches memory off', () => {
+  const f = path.join(tmp(), 'policy.json'), read = x => { fs.writeFileSync(f, typeof x === 'string' ? x : JSON.stringify(x)); return readPolicy(f) }
+  assert.equal(readPolicy(f).managed, false)
+  for (const x of ['{oops', { learning: 'maybe' }, { retentionDays: 0 }, { exclude: ['relative'] }, { lerning: 'off' }]) { const p = read(x); assert.equal(p.learning, 'off'); assert.match(p.problem, /cannot be used/) }
+  const s = new Store(tmp(), read({ learning: 'read-only', retentionDays: 30 })); s.set('consent', 'on'); s.set('retention', 90)
+  assert.equal(s.consent, 'read-only'); assert.equal(s.retention, 30); assert.equal(s.record(done(1)).stored, false)
+  s.set('consent', 'off'); assert.equal(s.consent, 'off')
+})
+test('an excluded folder is never learned from or recalled in', async () => {
+  const s = new Store(tmp()); s.set('consent', 'on'); s.set('holdout', 0); assert.ok(s.record(done(1)).stored)
+  const ask = () => onPrompt(s, { session_id: String(Math.random()), prompt: 'Repair parser module 1', cwd: '/co/app' })
+  assert.match(await ask(), /a1\.js/)
+  s.set('exclude', '["/co/app"]')
+  assert.equal(s.record(done(2)).stored, false); assert.equal(s.record(done(2, { cwd: '/co/app/deep' })).stored, false); assert.ok(s.record(done(3, { cwd: '/co/app2' })).stored)
+  assert.equal(await ask(), '')
+})
+test('old data is removed after the limit, and new data stays', () => {
+  const dir = tmp(), s = new Store(dir), old = Date.now() - 40 * 864e5; s.set('consent', 'on')
+  s.record(done(1, { started: old, ended: old })); s.record(done(2)); assert.equal(s.procedures().length, 2)
+  s.set('retention', 30); s.close()
+  const again = new Store(dir); assert.deepEqual(again.procedures().map(p => p.title), ['Repair parser module 2']); assert.equal(again.runs().length, 1)
+})
+test('backup, restore and wipe', () => {
+  const dir = tmp(), copy = path.join(tmp(), 'copy.db'), s = new Store(dir); s.set('consent', 'on'); s.record(done(1)); s.backup(copy)
+  assert.throws(() => s.backup(copy), /exists already/); assert.equal(fs.statSync(copy).mode & 0o77, 0)
+  s.record(done(2)); s.close()
+  const kept = restore(copy, dir), back = new Store(dir); assert.equal(back.procedures().length, 1); back.close(); assert.ok(fs.existsSync(kept))
+  fs.writeFileSync(path.join(dir, 'other.txt'), 'x'); const junk = path.join(tmp(), 'junk'); fs.writeFileSync(junk, 'nothing useful here'); assert.throws(() => restore(junk, dir), /not a usable/)
+  wipe(dir); assert.deepEqual(fs.readdirSync(dir), ['other.txt'])
+})
+test('a damaged or newer memory gives a clear message, and never breaks a prompt', () => {
+  const e = env(); fs.writeFileSync(path.join(e.SIKKA_HOME, 'sikka.db'), 'x'.repeat(5000))
+  assert.match(cli(e, ['list']).stderr, /damaged.*sikka restore/)
+  const r = cli(e, ['hook'], JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'a', prompt: 'Repair parser module', cwd: '/co/app' })); assert.equal(r.status, 0); assert.equal(r.stdout, '')
+  const dir = tmp(), s = new Store(dir); s.db.exec('PRAGMA user_version=99'); s.close(); assert.throws(() => new Store(dir), /newer Sikka/)
+})
+test('the change log says what changed, but not which task', () => {
+  const e = env(); cli(e, ['enable']); cli(e, ['ingest', '-'], JSON.stringify(done(1))); const [{ id }] = JSON.parse(cli(e, ['list', '--all', '--json']).stdout); cli(e, ['prune', id])
+  const log = cli(e, ['audit']).stdout; assert.match(log, /Procedure removed/); assert.match(log, /Memory setting: on/); assert.doesNotMatch(log, /parser/i)
 })

@@ -3,11 +3,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { extract, hash } from './extract.js'
+import { inside, lower, readPolicy } from './policy.js'
 import { scrub } from './scrub.js'
 import { taskKey } from './recall.js'
 
 export const home = () => process.env.SIKKA_HOME || path.join(os.homedir(), '.sikka')
 export const MIN_USES = 3
+const VERSION = 1, DAY = 864e5
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -21,6 +23,7 @@ CREATE TABLE IF NOT EXISTS procedures(
 CREATE TABLE IF NOT EXISTS recalls(
   session TEXT NOT NULL, project TEXT NOT NULL, task_key TEXT NOT NULL, task TEXT, procedure_id TEXT, arm TEXT, reason TEXT, ms REAL, at INTEGER,
   PRIMARY KEY(session, task_key));
+CREATE TABLE IF NOT EXISTS audit(at INTEGER NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS marks(procedure_id TEXT PRIMARY KEY, mark TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS runs_project ON runs(project, task_key);`
 
@@ -40,24 +43,50 @@ export function projectOf(cwd) {
 const name = root => `${path.basename(root) || 'root'}-${hash(root, 6)}`
 
 export class Store {
-  constructor(dir = home()) {
-    this.dir = dir
+  constructor(dir = home(), policy = readPolicy()) {
+    this.dir = dir; this.policy = policy
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     const file = path.join(dir, 'sikka.db')
     this.db = new DatabaseSync(file, { timeout: 3000 })
-    this.db.exec('PRAGMA journal_mode=WAL;' + SCHEMA)
+    try {
+      const { user_version: v } = this.db.prepare('PRAGMA user_version').get()
+      if (v > VERSION) throw new Error(`This memory was written by a newer Sikka. Update Sikka to open it.`)
+      // Later versions change the tables here, step by step, after a copy is made.
+      this.db.exec('PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;' + SCHEMA + (v < VERSION ? `PRAGMA user_version=${VERSION};` : ''))
+    } catch (e) { this.db.close(); if (/not a database|malformed/.test(e.message)) e.message = `The memory file is damaged: ${file}. Bring back a copy with "sikka restore <file>", or start again with "sikka wipe --yes".`; throw e }
+    this.expire()
     fs.chmodSync(file, 0o600)
   }
   close() { this.db.close() }
   get(k, fallback) { return this.db.prepare('SELECT v FROM config WHERE k=?').get(k)?.v ?? fallback }
   set(k, v) { this.db.prepare('INSERT INTO config VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, String(v)) }
   /** 'on' = learn and recall, 'read-only' = recall only, 'off' = neither. Nothing is learned until someone turns it on. */
-  get consent() { return this.get('consent', 'read-only') }
+  get consent() { return lower(this.get('consent', 'read-only'), this.policy.learning) }
+  /** The shorter of the two limits wins. 0 means: keep. */
+  get retention() { const own = Number(this.get('retention', 0)), rule = this.policy.retentionDays || 0; return own && rule ? Math.min(own, rule) : own || rule }
+  get exclude() { return JSON.parse(this.get('exclude', '[]')) }
+  excluded(dir) { return inside(dir || '.', [...this.exclude, ...this.policy.exclude]) }
+  /** Changes made by a person. Task text is not written here, so that removing a task removes it fully. */
+  note(action, detail = '') { this.db.prepare('INSERT INTO audit VALUES(?,?,?)').run(Date.now(), action, String(detail)) }
+  audit(n = 100) { return this.db.prepare('SELECT * FROM audit ORDER BY rowid DESC LIMIT ?').all(n).map(r => ({ ...r })) }
+  /** Removes runs, and procedures not seen again, that are older than the limit. */
+  expire(now = Date.now()) {
+    if (!this.retention) return 0
+    const old = now - this.retention * DAY, ids = this.db.prepare('SELECT id FROM procedures WHERE updated<?').all(old)
+    for (const { id } of ids) this.remove(id)
+    this.db.prepare('DELETE FROM recalls WHERE at<?').run(old)
+    return ids.length + Number(this.db.prepare('DELETE FROM runs WHERE ended<?').run(old).changes)
+  }
+  backup(file) {
+    if (fs.existsSync(file)) throw new Error(`${file} exists already. Choose another name.`)
+    this.db.prepare('VACUUM INTO ?').run(file); fs.chmodSync(file, 0o600)
+  }
   get holdout() { return Number(this.get('holdout', '0.1')) }
 
   /** trace: {session_id, task_description, harness?, cwd?, tool_calls, started?, ended?, tokens?, cost?, model?, run_id?} */
   record(trace, vector = null) {
     if (this.consent !== 'on') return { refused: 'Learning is off. Run "sikka enable" to turn it on.', stored: false }
+    if (this.excluded(trace.cwd)) return { refused: 'This folder is excluded from memory.', stored: false }
     const { root, project } = projectOf(trace.cwd)
     const task = firstLine(trace.task_description), key = taskKey(task)
     const x = extract(trace.tool_calls, root)
@@ -78,6 +107,7 @@ export class Store {
       if (old?.procedure_id && old.procedure_id !== pid) this.db.prepare(`DELETE FROM procedures WHERE id=? AND source_run=? AND NOT EXISTS(SELECT 1 FROM runs WHERE procedure_id=?) AND NOT EXISTS(SELECT 1 FROM recalls WHERE procedure_id=?)`).run(old.procedure_id, id, old.procedure_id, old.procedure_id)
       this.db.exec('COMMIT')
     } catch (e) { this.db.exec('ROLLBACK'); throw e }
+    this.expire()
     return { stored: !!pid, procedure: pid, refused: x.refused, run: id, ...x }
   }
 
@@ -107,7 +137,7 @@ export class Store {
     if (mark) this.db.prepare('INSERT INTO marks VALUES(?,?)').run(id, mark)
   }
   /** Changes whenever anything the dashboard shows has changed. */
-  version() { return Object.values(this.db.prepare("SELECT (SELECT count(*) || '.' || coalesce(max(ended),0) || '.' || coalesce(sum(calls),0) FROM runs) a, (SELECT count(*) FROM recalls) b, (SELECT count(*) FROM procedures) c, (SELECT group_concat(procedure_id || mark) FROM marks) d, (SELECT group_concat(k || v) FROM config) e").get()).join('|') }
+  version() { return Object.values(this.db.prepare("SELECT (SELECT count(*) || '.' || coalesce(max(ended),0) || '.' || coalesce(sum(calls),0) FROM runs) a, (SELECT count(*) FROM recalls) b, (SELECT count(*) FROM procedures) c, coalesce((SELECT group_concat(procedure_id || mark) FROM marks), '') || (SELECT count(*) FROM audit) d, (SELECT group_concat(k || v) FROM config WHERE k<>'key') e").get()).join('|') }
   remove(id) {
     this.db.prepare('DELETE FROM marks WHERE procedure_id=?').run(id)
     this.db.prepare('DELETE FROM recalls WHERE procedure_id=?').run(id)
@@ -130,3 +160,16 @@ export function firstLine(text) {
   return scrub(lines.find(l => l.length > 8 && !/^[#`<\-*]/.test(l)) || lines[0] || '', 1000).slice(0, 200)
 }
 const slug = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 40).replace(/-$/, '') || 'task'
+
+/** Puts a copy back. The current file is kept beside it, so nothing is lost by a mistake. */
+export function restore(file, dir = home()) {
+  const from = new DatabaseSync(file, { readOnly: true })
+  try { if (from.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('damaged'); from.prepare('SELECT count(*) FROM procedures').get() } catch { throw new Error(`${file} is not a usable Sikka copy.`) } finally { from.close() }
+  const now = path.join(dir, 'sikka.db'), kept = `${now}.before-restore`
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  fs.copyFileSync(file, now + '.new'); fs.chmodSync(now + '.new', 0o600)
+  for (const end of ['', '-wal', '-shm']) { fs.rmSync(kept + end, { force: true }); if (fs.existsSync(now + end)) fs.renameSync(now + end, kept + end) }
+  fs.renameSync(now + '.new', now)
+  return kept
+}
+export function wipe(dir = home()) { for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (/^(sikka\.db|hook-errors\.log)/.test(f)) fs.rmSync(path.join(dir, f)) }
