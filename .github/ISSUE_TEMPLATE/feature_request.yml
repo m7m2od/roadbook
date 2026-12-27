@@ -1,0 +1,44 @@
+name: Feature request
+description: Propose a new capability, harness integration, or improvement
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What recurring workflow problem or limitation are you running into?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the CLI flag, hook behavior, MCP tool, or dashboard change you have in mind.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Harness or surface affected
+      options:
+        - Claude Code
+        - Codex CLI
+        - Cursor
+        - OpenCode
+        - MCP
+        - CLI / Dashboard
+        - Retrieval / Extraction engine
+        - New harness adapter
+    validations:
+      required: true
+
+  - type: textarea
+    id: alignment
+    attributes:
+      label: Alignment with Roadbook's design invariants
+      description: How does this fit Roadbook's local-first, zero-runtime-dependency, deterministic (no LLM in the hot path), and silence-first philosophy?
+    validations:
+      required: true

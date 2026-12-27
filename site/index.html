@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Pacenote: memory for coding agents</title>
-<meta name="description" content="Pacenote remembers how your coding agent finished a task, and hands that way back when the task returns. It runs on your own machine.">
+<title>Roadbook: memory for coding agents</title>
+<meta name="description" content="Roadbook remembers how your coding agent finished a task, and hands that way back when the task returns. It runs on your own machine.">
 <meta name="theme-color" content="#0B1220">
 <meta property="og:title" content="Your agent has solved this before">
-<meta property="og:description" content="Pacenote remembers the way that worked, and hands it back when the task returns.">
+<meta property="og:description" content="Roadbook remembers the way that worked, and hands it back when the task returns.">
 <meta property="og:type" content="website">
 <!--og-->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B1220'/%3E%3Cpath d='M8 25V17q0-5 5-5h6q5 0 5-5' fill='none' stroke='%23FFB547' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -18,7 +18,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
-  <a class="brand" href="#main"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 27V18q0-5 5-5h6q5 0 5-5V5"/></svg>Pacenote</a>
+  <a class="brand" href="#main"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 27V18q0-5 5-5h6q5 0 5-5V5"/></svg>Roadbook</a>
   <nav aria-label="Main"><a href="#how">How it works</a><a href="#ask">Try it</a><a href="#results">Results</a><a href="#privacy">Privacy</a></nav>
   <a class="button" href="#install">Install</a>
 </header>
@@ -29,8 +29,8 @@
     <canvas id="land" aria-hidden="true"></canvas>
     <div class="scene open">
       <h1>Your agent has solved this before.</h1>
-      <p>Then it forgot. Pacenote writes down the way that worked, and reads it back when the task returns.</p>
-      <div class="row"><a class="button lamp" href="#install">Install Pacenote</a><a class="button" href="#ask">Try it on this page</a></div>
+      <p>Then it forgot. Roadbook writes down the way that worked, and reads it back when the task returns.</p>
+      <div class="row"><a class="button lamp" href="#install">Install Roadbook</a><a class="button" href="#ask">Try it on this page</a></div>
       <p class="cue">Scroll to follow one run from the start</p>
     </div>
     <div class="scene calls">
@@ -61,11 +61,15 @@
     <pre class="paper"><!--warn--></pre>
   </div>
   <div class="does-row">
+    <div><h2>When a command fails, it remembers what fixed it.</h2><p>If a command broke in an earlier run and a short fix made it pass again, Roadbook keeps the scrubbed error fingerprint and the steps that cleared it. When the same error returns, your agent gets the recovery note right away.</p></div>
+    <pre class="paper"><!--hazard--></pre>
+  </div>
+  <div class="does-row">
     <div><h2>Your team gets it with the next pull.</h2><p>Share a procedure, and it becomes a file in your repository. You review it like code. There is no server and no account, and it is used only by people who trust the project.</p></div>
     <pre class="paper"><!--file--></pre>
   </div>
   <div class="does-row">
-    <div><h2>Repeated dead ends become instructions.</h2><p>Pacenote finds what your agents get wrong again and again, and writes the lines for your CLAUDE.md. Copy them once, and every new session starts with them.</p></div>
+    <div><h2>Repeated dead ends become instructions.</h2><p>Roadbook finds what your agents get wrong again and again, and writes the lines for your CLAUDE.md. Run <code>roadbook lessons --apply</code> to keep a fenced block up to date, or copy them by hand.</p></div>
     <pre class="paper"><!--lessons--></pre>
   </div>
 </section>
@@ -75,7 +79,7 @@
   <div class="three">
     <div><h3>No proof, no memory</h3><p>A run is kept only if something changed and a command then passed. A test or a build counts at once. Anything weaker must work a second time.</p></div>
     <div><h3>One way, or silence</h3><p>The agent gets one procedure for a task at most. If nothing is close enough, it gets nothing.</p></div>
-    <div><h3>What fails is retired</h3><p>Pacenote watches later runs. A way that fails more often than it passes is taken out of use, and so is one whose files are gone.</p></div>
+    <div><h3>What fails is retired</h3><p>Roadbook watches later runs. A way that fails more often than it passes is taken out of use, and so is one whose files are gone.</p></div>
   </div>
 </section>
 
@@ -88,7 +92,7 @@
   <h2>What we measured</h2>
   <p class="lead">Small gains on a strong model, uncertain ones on a small model. All rounds are here, also the one that showed nothing.</p>
   <div class="scroll" tabindex="0" role="region" aria-label="Results"><table>
-    <thead><tr><th>Test</th><th class="n">Without</th><th class="n">With Pacenote</th><th>Change</th></tr></thead>
+    <thead><tr><th>Test</th><th class="n">Without</th><th class="n">With Roadbook</th><th>Change</th></tr></thead>
     <tbody><!--results--></tbody>
   </table></div>
   <p class="lead">One result speaks against us. In Hono, a note with the wrong files saved as much as the right one. So we cannot say yet that the remembered files are what helps.</p>
@@ -98,10 +102,10 @@
 <section id="privacy" class="wrap">
   <h2>It stays on your machine.</h2>
   <div class="two">
-    <div><h3>Stored</h3><p>The first line of the task. Tool names, file paths and commands. Whether each call worked.</p></div>
+    <div><h3>Stored</h3><p>The first line of the task. Tool names, file paths and commands. Whether each call worked, and a short scrubbed error fingerprint when a failure was fixed.</p></div>
     <div><h3>Never stored</h3><p>File contents. Command output. The conversation.</p></div>
   </div>
-  <p class="soft">There is no account and no tracking, and the dashboard opens only with a key made on your machine. Keys, passwords and email addresses are removed by pattern before saving, so an unusual secret typed into a command can still get through. After installing, only <code>pacenote model</code> downloads anything.</p>
+  <p class="soft">There is no account and no tracking, and the dashboard opens only with a key made on your machine. Keys, passwords and email addresses are removed by pattern before saving, so an unusual secret typed into a command can still get through. After installing, only <code>roadbook model</code> downloads anything.</p>
 </section>
 
 <section class="wrap company">
@@ -121,21 +125,21 @@
   <h2>Three commands</h2>
   <ol class="steps">
     <li><h3>Install</h3><div class="copy"><pre id="get">npm install -g <!--package--></pre><button type="button">Copy</button></div><p class="soft">Needs Node 24 or newer. The package is under 1 MB and brings no other packages.</p></li>
-    <li><h3>Connect Claude Code</h3><div class="copy"><pre>pacenote start</pre><button type="button">Copy</button></div><p class="soft">Turns learning on and adds two hooks to your Claude Code settings. <code>pacenote hooks --remove</code> takes them out again. To match by meaning too, as in our tests, run <code>pacenote model</code>. It takes about 500 MB on disk.</p></li>
-    <li><h3>Open the map</h3><div class="copy"><pre>pacenote dash</pre><button type="button">Copy</button></div><p class="soft">Want to look first? <code>pacenote demo</code> opens it with sample data and changes nothing.</p></li>
+    <li><h3>Connect your agent</h3><div class="copy"><pre>roadbook start</pre><button type="button">Copy</button></div><p class="soft">Turns learning on and adds Claude Code hooks for recall, failure recovery and recording. Use <code>roadbook connect codex</code>, <code>cursor</code>, <code>opencode</code> or <code>mcp</code> for other agents, and <code>roadbook backfill --harness all</code> to learn from past sessions. To match by meaning too, as in our tests, run <code>roadbook model</code>. It takes about 500 MB on disk.</p></li>
+    <li><h3>Open the map</h3><div class="copy"><pre>roadbook dash</pre><button type="button">Copy</button></div><p class="soft">Want to look first? <code>roadbook demo</code> opens it with sample data and changes nothing. Run <code>roadbook doctor</code> anytime to check your setup.</p></li>
   </ol>
 </section>
 
 <section class="wrap faq">
   <h2>Questions</h2>
-  <details><summary>Which agents does it work with?</summary><p>Claude Code is automatic. Codex, Cursor, OpenCode and others follow instructions that <code>pacenote agents-md</code> adds to your project. Any app with MCP can read the memory, and anything that can send JSON can add to it.</p></details>
+  <details><summary>Which agents does it work with?</summary><p>Claude Code, Codex CLI and Cursor connect directly with hooks (<code>roadbook start</code> or <code>roadbook connect codex|cursor</code>). OpenCode connects through local MCP (<code>roadbook connect opencode</code>). All four share one local memory and can be imported with <code>roadbook backfill --harness all</code>. Any other tool can read memory with <code>roadbook mcp</code>, follow <code>roadbook agents-md</code>, or send JSON to <code>roadbook ingest</code>.</p></details>
   <details><summary>Does it slow my agent down?</summary><p>About a tenth of a second before each prompt. We measured under 0.2 seconds with 1,800 stored procedures. Recording happens after the turn ends, in the background.</p></details>
   <details><summary>What if the old way is wrong now?</summary><p>The note tells the agent to check that it fits first. If a file it changed is gone, it is not used. You can also pause, pin or remove any procedure.</p></details>
   <details><summary>Can text in the memory give my agent orders?</summary><p>The note is marked as reference data, and it holds only task titles, paths and commands. That lowers the risk, but does not remove it.</p></details>
-  <details><summary>How is it related to Memorable?</summary><p><a href="https://www.memorable.sh">Memorable</a> inspired it. Pacenote is a separate project with its own code and design, and is not connected to it.</p></details>
+  <details><summary>How is it related to Memorable?</summary><p><a href="https://www.memorable.sh">Memorable</a> inspired it. Roadbook is a separate project with its own code and design, and is not connected to it.</p></details>
 </section>
 </main>
-<footer class="wrap"><p>In a rally, pacenotes are what the co-driver reads out: notes from an earlier drive of the same road.</p><a href="#main">Back to the top</a></footer>
+<footer class="wrap"><p>In a rally, the roadbook is what the co-driver reads out: verified routes and hazards from an earlier recce of the same road.</p><a href="#main">Back to the top</a></footer>
 <script type="module" src="site.js"></script>
 </body>
 </html>

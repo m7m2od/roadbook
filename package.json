@@ -1,11 +1,36 @@
 {
-  "name": "pacenote",
-  "version": "0.2.0",
-  "description": "Procedural memory for coding agents, kept on your own machine",
+  "name": "roadbook",
+  "version": "0.3.0",
+  "description": "Local-first procedural memory and error-to-fix hazards for coding agents",
   "type": "module",
-  "private": true,
+  "license": "MIT",
+  "author": "Mahmood",
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "claude-code",
+    "codex",
+    "cursor",
+    "opencode",
+    "mcp",
+    "procedural-memory",
+    "cli",
+    "sqlite",
+    "local-first"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OWNER/roadbook.git"
+  },
+  "homepage": "https://github.com/OWNER/roadbook#readme",
+  "bugs": {
+    "url": "https://github.com/OWNER/roadbook/issues"
+  },
   "bin": {
-    "pacenote": "bin/pacenote.js"
+    "roadbook": "bin/roadbook.js"
   },
   "engines": {
     "node": ">=24"
@@ -15,15 +40,17 @@
     "site": "node site/build.mjs"
   },
   "files": [
+    "LICENSE",
+    "CONTRIBUTING.md",
+    "README.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
     "bin",
     "src",
     "web",
-    "bench/results/*.json",
-    "!bench/results/judge-*",
     "docs",
-    "README.md",
-    "SECURITY.md",
-    "CHANGELOG.md"
+    "bench/results/*.json",
+    "!bench/results/judge-*"
   ],
   "devDependencies": {
     "@huggingface/transformers": "^4.3.2"

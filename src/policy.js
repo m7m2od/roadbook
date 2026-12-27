@@ -2,8 +2,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-const FOLDER = { darwin: '/Library/Application Support/Pacenote', win32: path.join(process.env.ProgramData || 'C:\\ProgramData', 'Pacenote') }
-export const POLICY_FILE = path.join(FOLDER[process.platform] || '/etc/pacenote', 'policy.json')
+const FOLDER = { darwin: '/Library/Application Support/Roadbook', win32: path.join(process.env.ProgramData || 'C:\\ProgramData', 'Roadbook') }
+export const POLICY_FILE = path.join(FOLDER[process.platform] || '/etc/roadbook', 'policy.json')
 const LEVELS = ['off', 'read-only', 'on']
 export const lower = (a, b) => LEVELS[Math.min(LEVELS.indexOf(a), LEVELS.indexOf(b))]
 

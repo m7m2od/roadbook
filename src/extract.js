@@ -2,15 +2,17 @@
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { cmdBase, errorFingerprint } from './hazard.js'
 import { scrub } from './scrub.js'
 
 export const hash = (s, n = 8) => createHash('sha256').update(s).digest('hex').slice(0, n)
 
 const TOOL_CLASS = {
-  read: 'read', notebookread: 'read', view: 'read', read_file: 'read',
-  edit: 'write', write: 'write', multiedit: 'write', notebookedit: 'write', apply_patch: 'write', write_file: 'write', str_replace: 'write',
-  grep: 'search', glob: 'search', search: 'search', ls: 'search', toolsearch: 'search',
+  read: 'read', notebookread: 'read', view: 'read', read_file: 'read', view_file: 'read',
+  edit: 'write', write: 'write', multiedit: 'write', notebookedit: 'write', apply_patch: 'write', write_file: 'write', str_replace: 'write', edit_file: 'write', create_file: 'write',
+  grep: 'search', glob: 'search', search: 'search', ls: 'search', toolsearch: 'search', list: 'search', lsp: 'search',
   webfetch: 'browse', websearch: 'browse', navigate: 'browse',
+  agent: 'other', task: 'other', todowrite: 'other', todoread: 'other', taskcreate: 'other', taskupdate: 'other', askuserquestion: 'other', skill: 'other', slashcommand: 'other', update_plan: 'other',
 }
 const RUNNER = String.raw`(?:(?:npx|bunx|uvx|pnpm|yarn|bun|npm|uv|poetry|python3?|node|time|env|exec|run|vp|turbo|nx|deno|ng|flutter|dart|mix|rails|rake|bazel|zig|-m|-s|--silent|--)\s+)*`
 const CHECK = new RegExp(`^${RUNNER}(?:[\\w-]+:)*(?:test|tests|t|pytest|unittest|tox|nox|jest|vitest|mocha|playwright|tsc|eslint|ruff|mypy|pyright|biome|lint|typecheck|type-check|check|build|verify|ctest|rspec|phpunit|shellcheck|--test)(?=$|[\\s:.])`)
@@ -75,8 +77,19 @@ function relative(p, root) {
 }
 
 function patchFiles(patch) {
-  return [...String(patch).matchAll(/^\*\*\* (Add|Update) File: (.+)$/gm)].map(m => ({ file: m[2].trim(), made: m[1] === 'Add' }))
+  const s = String(patch || ''), out = [], seen = new Set()
+  for (const m of s.matchAll(/^\*\*\* (Add|Update|Delete) File: (.+)$/gm)) {
+    const file = m[2].trim()
+    if (file && !seen.has(file)) { seen.add(file); out.push({ file, made: m[1] === 'Add' }) }
+  }
+  for (const m of s.matchAll(/^\+\+\+ b\/(.+)$/gm)) {
+    const file = m[1].trim()
+    if (file && file !== '/dev/null' && !seen.has(file)) { seen.add(file); out.push({ file, made: false }) }
+  }
+  return out
 }
+
+const pickFile = obj => (obj && typeof obj === 'object' ? [obj.file_path, obj.filePath, obj.path, obj.target_file, obj.notebook_path].find(v => typeof v === 'string' && v.trim()) : '') || ''
 
 /** One raw call {name, input, result:{ok|exit_code, created?}} to a step. */
 export function toStep(call, seq, root) {
@@ -85,11 +98,16 @@ export function toStep(call, seq, root) {
   const r = call.result || {}
   let ok = typeof r.ok === 'boolean' ? r.ok : Number.isInteger(r.exit_code) ? r.exit_code === 0 : null
   const command = typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : ''
-  const file = [input.file_path, input.path, input.notebook_path].find(v => typeof v === 'string') || ''
+  const file = pickFile(input)
   let cls = TOOL_CLASS[name.toLowerCase().split('__').at(-1)]
   let writes = [], reads = [], hidden = false, made = [], check = ''
   if (cls === 'write') {
-    const files = file ? [{ file, made: r.created === true }] : patchFiles(command || input.patch)
+    let files
+    if (file) files = [{ file, made: r.created === true }]
+    else if (Array.isArray(input.edits)) {
+      const seenF = new Set()
+      files = input.edits.map(pickFile).filter(f => f && !seenF.has(f) && seenF.add(f)).map(f => ({ file: f, made: false }))
+    } else files = patchFiles(command || input.patch)
     writes = files.map(f => f.file); made = files.filter(f => f.made).map(f => f.file)
   } else if (command) {
     const c = readCommand(command, call.cwd, root)
@@ -102,8 +120,48 @@ export function toStep(call, seq, root) {
   // Inside the project nothing is temporary, even if the project itself lives in a temp folder.
   const lasting = p => !isTemp(relative(p, root))
   const clean = p => scrub(relative(p, root), 300)
-  const target = cls === 'write' && !command ? clean(file || writes[0]) : command ? scrub(relative(command, ''), 400) : scrub(relative(file, root) || input.url || input.pattern || input.query || input.description || '', 300)
-  return { seq, tool: name, class: cls, target, ok, hidden, check: scrub(check, 300), reads: reads.filter(lasting).map(clean), writes: writes.filter(lasting).map(clean), made: made.map(clean), refused: r.refused === true, temp: writes.length + (cls === 'read' ? reads.length : 0) > 0 && ![...writes, ...reads].some(lasting), kept: true, why: '', times: 1 }
+  const target = cls === 'write' && !command
+    ? clean(file || writes[0])
+    : command
+      ? scrub(relative(command, ''), 400)
+      : cls === 'search'
+        ? scrub(input.pattern || input.query || relative(file, root) || input.description || '', 300)
+        : scrub(relative(file, root) || input.url || input.pattern || input.query || input.description || '', 300)
+  const step = { seq, tool: name, class: cls, target, ok, hidden, check: scrub(check, 300), reads: reads.filter(lasting).map(clean), writes: writes.filter(lasting).map(clean), made: made.map(clean), refused: r.refused === true, temp: writes.length + (cls === 'read' ? reads.length : 0) > 0 && ![...writes, ...reads].some(lasting), kept: true, why: '', times: 1 }
+  if (ok === false && !step.refused) {
+    if (typeof r.error_hash === 'string' && r.error_hash && typeof r.error_sig === 'string' && r.error_sig) {
+      step.errorSig = scrub(r.error_sig, 180)
+      step.errorHash = String(r.error_hash).slice(0, 32)
+      step.errorCode = scrub(r.error_code || '', 40)
+    } else if ((typeof r.error_sig === 'string' && r.error_sig.trim()) || (typeof r.error === 'string' && r.error.trim())) {
+      const fp = errorFingerprint(r.error_sig || r.error, command, root)
+      if (fp) { step.errorSig = fp.sig; step.errorHash = fp.hash; step.errorCode = fp.code }
+    }
+  }
+  return step
+}
+
+function generalizeFile(f) {
+  const p = String(f || '').replace(/\\/g, '/')
+  const dir = path.posix.dirname(p), base = path.posix.basename(p)
+  const m = base.match(/(\.(?:test|spec)\.[a-z0-9]+|\.[a-z0-9]+)$/i)
+  const star = m ? `*${m[1]}` : '*'
+  return dir === '.' ? star : `${dir}/${star}`
+}
+
+/** Generalizes a procedure's files into directory/extension slots + proving command base. */
+export function workflowSkeleton(kept = [], writes = [], makes = [], verify = '') {
+  const slots = [...new Set((writes || []).map(generalizeFile))].sort()
+  const makesSlots = [...new Set((makes || []).map(generalizeFile))].sort()
+  const verifyBase = cmdBase(verify)
+  return { slots, makesSlots, verifyBase }
+}
+
+/** Deterministic structural hash shared by procedures that follow the same project pattern. */
+export function patternKey(kept = [], writes = [], makes = [], verify = '') {
+  if (!(writes?.length || makes?.length)) return ''
+  const sk = workflowSkeleton(kept, writes, makes, verify)
+  return hash(JSON.stringify([sk.slots, sk.makesSlots, sk.verifyBase]), 10)
 }
 
 /** Reads a test summary such as "3 passed, 1 failed". Returns true, false, or null when there is no clear summary. */

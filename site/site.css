@@ -74,6 +74,7 @@ nav a:hover{color:var(--ink)}
 .answer:empty{display:none}
 .answer p{margin-top:6px;font-size:15.5px;color:var(--soft)}
 .answer pre{margin-top:16px;padding-left:14px;border-left:3px solid var(--amber);font-size:12.5px;white-space:pre-wrap}
+.answer pre.hazard{border-left-color:var(--bad)}
 .does-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px 72px;align-items:center}
 .does-row+.does-row{margin-top:clamp(80px,9vw,130px)}
 .does-row h2{font-size:clamp(30px,3.3vw,46px)}

@@ -4,7 +4,7 @@
   "queries": 40,
   "corpus": 336,
   "map": {
-    "Pacenote": 0.9426851969954647,
+    "Roadbook": 0.9426851969954647,
     "Task text only (same model)": 0.9168376598324514,
     "Baseline: task, state and action text": 0.7802788643235072,
     "Baseline: actions only": 0.832122972568657
@@ -17,7 +17,7 @@
   "better": 23,
   "worse": 3,
   "shipped": {
-    "Pacenote": {
+    "Roadbook": {
       "p1": 0.775,
       "p5": 0.725,
       "map": 0.777870216836735

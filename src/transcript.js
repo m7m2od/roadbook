@@ -1,6 +1,8 @@
 // Reads a Claude Code transcript. The format is internal to Claude Code and can change, so unknown lines are ignored.
 import fs from 'node:fs'
+import path from 'node:path'
 import { readSummary } from './extract.js'
+import { errorFingerprint } from './hazard.js'
 import { isVague } from './recall.js'
 
 // USD per million tokens: input, 5 minute cache write, 1 hour cache write, cache read, output.
@@ -22,21 +24,42 @@ function price(model, u) {
 
 const promptText = m => typeof m.content === 'string' ? m.content : Array.isArray(m.content) && !m.content.some(b => b.type === 'tool_result') ? m.content.filter(b => b.type === 'text' && !/^\s*</.test(b.text)).map(b => b.text).join('\n') : ''
 // Text that the program added, not something a person asked for.
-const machine = t => /^\s*(<|\[(SYSTEM NOTIFICATION|Request interrupted)|Caveat: |This session is being continued)/.test(t)
+export const machine = t => /^\s*(<|\[(SYSTEM NOTIFICATION|Request interrupted)|Caveat: |This session is being continued)/.test(t)
 
 // The call never ran, because a person or a rule said no. That says nothing about the work.
-const REFUSED = /^(?:Permission (?:to use|for this action)|Claude requested permissions|The user doesn't want to|[^\n]{0,300}requires approval)/
+export const REFUSED = /^(?:Permission (?:to use|for this action)|Claude requested permissions|The user doesn't want to|[^\n]{0,300}requires approval)/
 
-/** One session gives one trace per task: a new prompt starts a task, a vague follow-up continues it. */
-export function readTranscript(file) {
-  const tasks = [], byId = new Map(), usage = new Map()
-  let session = '', task = null, cwd = ''
-  for (const text of fs.readFileSync(file, 'utf8').split('\n')) {
+const MAX_BYTES = 50 * 1024 * 1024, MAX_SUBAGENTS = 20, AGENT_ID = /^[\w-]+$/
+
+function findSidecar(file, session, agentId) {
+  if (!AGENT_ID.test(agentId)) return null
+  const dir = path.dirname(file), name = `agent-${agentId}.jsonl`
+  if (session) {
+    const nested = path.join(dir, session, 'subagents', name)
+    if (fs.existsSync(nested)) return { file: nested, checkSession: false }
+  }
+  const flat = path.join(dir, name)
+  if (fs.existsSync(flat)) return { file: flat, checkSession: true }
+  return null
+}
+
+function parseFile(file, { allowSidechain = false, maxDepth = 1, visited = new Set(), requireSession = '' } = {}) {
+  let real, raw
+  try {
+    real = fs.realpathSync(file)
+    if (visited.has(real) || fs.statSync(real).size > MAX_BYTES) return { session: '', tasks: [], usage: new Map() }
+    visited.add(real)
+    raw = fs.readFileSync(real, 'utf8')
+  } catch { return { session: '', tasks: [], usage: new Map() } }
+
+  const tasks = [], byId = new Map(), owner = new Map(), usage = new Map()
+  let session = '', task = null, cwd = '', subagents = 0
+  for (const text of raw.split('\n')) {
     let l
     try { l = JSON.parse(text) } catch { continue }
-    // shortcut: work done by subagents counts as one Agent call, read their own files if that hides too much
-    if (!l || l.isSidechain || l.isMeta || l.isCompactSummary) continue
+    if (!l || (!allowSidechain && l.isSidechain) || l.isMeta || l.isCompactSummary) continue
     session ||= l.sessionId || ''; cwd = l.cwd || cwd
+    if (requireSession && session && session !== requireSession) return { session, tasks: [], usage: new Map() }
     const at = Date.parse(l.timestamp) || null, m = l.message
     if (!m) continue
     if (l.type === 'user') {
@@ -47,21 +70,51 @@ export function readTranscript(file) {
         if (!call) continue
         call.result = { ok: b.is_error !== true }
         if (l.toolUseResult?.type === 'create') call.result.created = true
-        // Only pass or fail is kept from the output, never the output itself.
+        // Only pass, fail, or a scrubbed error fingerprint is kept from the output, never the output itself.
         const out = typeof b.content === 'string' ? b.content : (b.content || []).map(c => c.text || '').join('\n')
         if (b.is_error === true && REFUSED.test(out)) { call.result = { ok: false, refused: true }; continue }
         const summary = call.input?.command ? readSummary(out) : null
         if (summary !== null) call.result.summary = summary
+        if (b.is_error === true || summary === false) {
+          const fp = errorFingerprint(out, call.input?.command || '', call.cwd || cwd)
+          if (fp) { call.result.error_sig = fp.sig; call.result.error_hash = fp.hash; call.result.error_code = fp.code }
+        }
         // A command moved to the background has no result yet.
         if (l.toolUseResult?.backgroundTaskId) call.result = {}
+        // Splice subagent tool calls and usage right after the Agent/Task call that launched it.
+        if (maxDepth > 0 && subagents < MAX_SUBAGENTS && (call.name === 'Agent' || call.name === 'Task')) {
+          const aid = l.toolUseResult?.agentId || l.toolUseResult?.agent_id || out.match(/agentId:\s*([\w-]+)/)?.[1]
+          const found = aid && findSidecar(real, session, String(aid))
+          if (found) {
+            subagents++
+            const sub = parseFile(found.file, { allowSidechain: true, maxDepth: 0, visited, requireSession: found.checkSession ? session : '' })
+            const parent = owner.get(b.tool_use_id), subCalls = sub.tasks.flatMap(t => t.calls)
+            if (parent && subCalls.length) {
+              const atIdx = parent.calls.indexOf(call)
+              if (atIdx >= 0) parent.calls.splice(atIdx + 1, 0, ...subCalls)
+            }
+            if (parent) for (const [id, entry] of sub.usage) { if (!usage.has(id)) usage.set(id, entry); parent.messages.add(id) }
+          }
+        }
       }
-    } else if (l.type === 'assistant' && task && Array.isArray(m.content)) {
+    } else if (l.type === 'assistant' && Array.isArray(m.content)) {
+      if (!task && allowSidechain) tasks.push(task = { prompt: '', cwd, started: at, ended: at, calls: [], messages: new Set(), model: null })
+      if (!task) continue
       if (m.usage) { usage.set(m.id, { u: m.usage, model: m.model }); task.messages.add(m.id) }
       if (m.model && !m.model.startsWith('<')) task.model = m.model
-      for (const b of m.content) if (b.type === 'tool_use' && !byId.has(b.id)) { const c = { name: b.name, input: b.input, cwd }; byId.set(b.id, c); task.calls.push(c) }
+      for (const b of m.content) if (b.type === 'tool_use' && !byId.has(b.id)) {
+        const c = { name: b.name, input: b.input, cwd }
+        byId.set(b.id, c); owner.set(b.id, task); task.calls.push(c)
+      }
     }
     if (task && at) task.ended = at
   }
+  return { session, tasks, usage }
+}
+
+/** One session gives one trace per task: a new prompt starts a task, a vague follow-up continues it. */
+export function readTranscript(file, opts = {}) {
+  const { session, tasks, usage } = parseFile(file, opts)
   return tasks.map((t, i) => {
     let tokens = 0, cost = 0
     for (const id of t.messages) {

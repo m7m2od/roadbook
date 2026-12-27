@@ -1,0 +1,63 @@
+name: Bug report
+description: Report a bug in Roadbook CLI, hooks, MCP server, or dashboard
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check [SECURITY.md](https://github.com/OWNER/roadbook/blob/main/SECURITY.md) before filing a security issue or secret-scrubbing bypass. Report security issues privately via Security Advisories instead of a public issue.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Clear, concise description of what happened and what you expected.
+      placeholder: Expected recall to stay silent on a weak match, but it returned an unrelated procedure.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal commands, prompt text (redacted), or fixture steps needed to reproduce the issue.
+      placeholder: |
+        1. Run `roadbook ...`
+        2. Trigger hook / command
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Harness or surface
+      description: Which coding agent integration or surface is affected?
+      options:
+        - Claude Code
+        - Codex CLI
+        - Cursor
+        - OpenCode
+        - MCP
+        - CLI / Dashboard
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `roadbook doctor --json`
+      description: Review the output and remove any private paths or project names before pasting.
+      render: json
+    validations:
+      required: false
+
+  - type: input
+    id: env
+    attributes:
+      label: Node.js and OS version
+      description: Output of `node -v` and your operating system.
+      placeholder: "Node v24.x.x, macOS 15.x / Ubuntu 24.04"
+    validations:
+      required: true

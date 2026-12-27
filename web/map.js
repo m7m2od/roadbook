@@ -2,7 +2,7 @@
 // and the ground is higher where there is more proven work. A recall is a lit road.
 const W = 1600, H = 1000, CELL = 10, C = W / CELL + 1, R = H / CELL + 1
 const LIMIT = 400 // shortcut: the newest 400 places are drawn, use a spatial index if people need more
-const INK = '#E9EFF9', SOFT = '#8FA0BC', AMBER = '#FFB547', BAD = '#F0776B'
+const INK = '#E9EFF9', SOFT = '#8FA0BC', AMBER = '#FFB547', BAD = '#F58A7F', DRIFT = '#D99B52', SKY = '#8FB0E6', ROAD = '#C5D7F2'
 const still = matchMedia('(prefers-reduced-motion: reduce)')
 const ease = t => 1 - (1 - t) ** 3, clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 const seed = s => { let n = 2166136261; for (const c of s) n = Math.imul(n ^ c.charCodeAt(0), 16777619); return (n >>> 0) / 4294967295 }
@@ -12,8 +12,16 @@ export const areaOf = p => { const f = p.writes[0] || p.needs[0] || '', d = f.sp
 /** calm: for a page that scrolls. The map then ignores the wheel and dragging. */
 export function createMap(canvas, { onPick, onHover, calm = false } = {}) {
   const g = canvas.getContext('2d')
-  let nodes = [], links = [], areas = [], lines = [], ground = null, at = new Map(), old = new Map()
+  let nodes = [], links = [], depEdges = [], areas = [], lines = [], ground = null, at = new Map(), old = new Map()
   let cam = { x: W / 2, y: H / 2, z: 0.8 }, fly = null, over = null, picked = null, route = null, born = 0, frame = 0, pad = { l: 0, r: 0, t: 0, b: 0 }, size = [0, 0]
+  let elevMode = 'depth', filterFn = null, visibleSet = null, pulses = []
+
+  const isVis = n => !visibleSet || visibleSet.has(n.id)
+  function applyFilter() { visibleSet = filterFn ? new Set(nodes.filter(n => filterFn(n.p)).map(n => n.id)) : null }
+
+  function bindEdges(rawEdges) {
+    depEdges = (rawEdges || []).map(e => ({ a: at.get(e.from), b: at.get(e.to), files: e.files || [] })).filter(e => e.a && e.b && e.a !== e.b)
+  }
 
   function layout(procs) {
     const names = [...new Set(procs.map(p => p.project + '\n' + areaOf(p)))].sort(), group = new Map()
@@ -46,9 +54,12 @@ export function createMap(canvas, { onPick, onHover, calm = false } = {}) {
   }
 
   function terrain() {
-    const z = new Float32Array(C * R), reach = 11
+    const z = new Float32Array(C * R), reach = 11, nowMs = Date.now()
     for (const n of nodes) {
-      const cx = n.x / CELL, cy = n.y / CELL, h = (n.p.proven ? 1 : 0.55) + Math.min(1.2, n.p.passes * 0.25), s = 13 + n.size * 2
+      const cx = n.x / CELL, cy = n.y / CELL, s = 13 + n.size * 2
+      const h = elevMode === 'heat'
+        ? Math.log1p((n.p.recalled || 0) * 3.5) + (nowMs - (n.p.updated || 0) < 7 * 864e5 ? 0.45 : 0)
+        : (n.p.proven ? 1 : 0.55) + Math.min(1.2, (n.p.passes || 0) * 0.25)
       for (let y = Math.max(0, Math.floor(cy - reach)); y < Math.min(R, cy + reach); y++) for (let x = Math.max(0, Math.floor(cx - reach)); x < Math.min(C, cx + reach); x++) z[y * C + x] += h * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / s)
     }
     // Low rolling hills, so that empty land still reads as land.
@@ -85,6 +96,7 @@ export function createMap(canvas, { onPick, onHover, calm = false } = {}) {
   /** A road bends a little, always the same way for the same two places. */
   const bend = (a, b) => { const k = (seed(a.id + b.id) - 0.5) * 0.5; return [(a.x + b.x) / 2 - (b.y - a.y) * k, (a.y + b.y) / 2 + (b.x - a.x) * k] }
   const along = (a, b, t) => { const [x, y] = bend(a, b), u = 1 - t; return { x: u * u * a.x + 2 * u * t * x + t * t * b.x, y: u * u * a.y + 2 * u * t * y + t * t * b.y } }
+  const tangent = (a, b, t) => { const [cx, cy] = bend(a, b), u = 1 - t; return Math.atan2(2 * u * (cy - a.y) + 2 * t * (b.y - cy), 2 * u * (cx - a.x) + 2 * t * (b.x - cx)) }
 
   function text(t, x, y, { size: s = 12, color = INK, weight = 500, align = 'left', alpha = 1 } = {}) {
     g.globalAlpha = alpha; g.font = `${weight} ${s}px "Host Grotesk", sans-serif`; g.textAlign = align; g.lineJoin = 'round'
@@ -97,17 +109,41 @@ export function createMap(canvas, { onPick, onHover, calm = false } = {}) {
     let more = false
     if (fly) { const t = clamp((now - fly.t) / 850, 0, 1), k = ease(t); cam = { x: fly.from.x + (fly.to.x - fly.from.x) * k, y: fly.from.y + (fly.to.y - fly.from.y) * k, z: fly.from.z + (fly.to.z - fly.from.z) * k }; if (t < 1) more = true; else fly = null }
     const rise = still.matches ? 1 : clamp((now - born) / 1400, 0, 1); if (rise < 1) more = true
+    pulses = pulses.filter(p => now - p.t0 < 2400)
+    if (pulses.length && !still.matches) more = true
+
     const dpr = devicePixelRatio || 1, [mx, my] = mid(), world = () => g.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * (mx - cam.x * cam.z), dpr * (my - cam.y * cam.z)), screen = () => g.setTransform(dpr, 0, 0, dpr, 0, 0)
     screen(); g.fillStyle = '#0B1220'; g.fillRect(0, 0, ...size)
     world(); g.imageSmoothingEnabled = true; if (ground) g.drawImage(ground, 0, 0, C * CELL, R * CELL)
     g.lineCap = 'round'
-    lines.forEach(({ path, l }, i) => { const show = clamp(rise * (lines.length + 4) - i, 0, 1); g.globalAlpha = show * (i % 4 === 3 ? 0.34 : 0.17); g.strokeStyle = '#8FB0E6'; g.lineWidth = (i % 4 === 3 ? 1.2 : 0.8) / cam.z; g.stroke(path) })
+    lines.forEach(({ path }, i) => { const show = clamp(rise * (lines.length + 4) - i, 0, 1); g.globalAlpha = show * (i % 4 === 3 ? 0.34 : 0.17); g.strokeStyle = '#8FB0E6'; g.lineWidth = (i % 4 === 3 ? 1.2 : 0.8) / cam.z; g.stroke(path) })
     const focus = over || picked, dim = route ? 0.35 : 1
+
+    // Shared-file links (calmer so directional dependency roads pop)
     for (const e of links) {
-      const lit = focus && (e.a === focus || e.b === focus), [cx, cy] = bend(e.a, e.b)
-      g.globalAlpha = rise * (lit ? 0.95 : 0.3 * dim); g.strokeStyle = lit ? INK : '#A9BCDD'; g.lineWidth = (lit ? 1.8 : 1.1) / Math.sqrt(cam.z)
+      const bothVis = isVis(e.a) && isVis(e.b)
+      const lit = bothVis && focus && (e.a === focus || e.b === focus), [cx, cy] = bend(e.a, e.b)
+      g.globalAlpha = rise * (!bothVis ? 0.12 : lit ? 0.9 : 0.22 * dim); g.strokeStyle = lit ? INK : '#A9BCDD'; g.lineWidth = (lit ? 1.7 : 1.05) / Math.sqrt(cam.z)
       g.beginPath(); g.moveTo(e.a.x, e.a.y); g.quadraticCurveTo(cx, cy, e.b.x, e.b.y); g.stroke()
     }
+
+    // Directional dependency roads with subtle chevron at t = 0.56
+    for (const e of depEdges) {
+      const bothVis = isVis(e.a) && isVis(e.b)
+      const outLit = bothVis && focus && e.a === focus, inLit = bothVis && focus && e.b === focus
+      const lit = outLit || inLit, [cx, cy] = bend(e.a, e.b)
+      g.globalAlpha = rise * (!bothVis ? 0.12 : lit ? 0.96 : 0.55 * dim)
+      g.strokeStyle = outLit ? INK : inLit ? SKY : ROAD
+      g.lineWidth = (lit ? 2.1 : 1.35) / Math.sqrt(cam.z)
+      g.beginPath(); g.moveTo(e.a.x, e.a.y); g.quadraticCurveTo(cx, cy, e.b.x, e.b.y); g.stroke()
+      const pt = along(e.a, e.b, 0.56), ang = tangent(e.a, e.b, 0.56), w = 5 / cam.z
+      g.beginPath()
+      g.moveTo(pt.x - w * Math.cos(ang - 0.58), pt.y - w * Math.sin(ang - 0.58))
+      g.lineTo(pt.x, pt.y)
+      g.lineTo(pt.x - w * Math.cos(ang + 0.58), pt.y - w * Math.sin(ang + 0.58))
+      g.stroke()
+    }
+
     if (route) {
       const t = still.matches ? 1 : clamp((now - route.t - 350) / (900 * Math.max(1, route.legs.length * 0.7)), 0, 1); if (t < 1) more = true
       g.setLineDash([3 / cam.z, 6 / cam.z]); g.strokeStyle = SOFT; g.globalAlpha = 0.55; g.lineWidth = 1.2 / cam.z
@@ -119,17 +155,46 @@ export function createMap(canvas, { onPick, onHover, calm = false } = {}) {
         route.legs.forEach(([a1, b1], i) => { const part = clamp(done - i, 0, 1); if (!part) return; g.beginPath(); for (let s = 0; s <= 28; s++) { const p = along(a1, b1, part * s / 28); s ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y) } g.stroke() })
       }
     }
+
     screen(); g.globalAlpha = 1
     const lit = new Set(route?.ids), boxes = [], free = (x, y, w, h) => { if (boxes.some(b => x < b[0] + b[2] && x + w > b[0] && y < b[1] + b[3] && y + h > b[1])) return false; boxes.push([x, y, w, h]); return true }
+
+    // Live pulsing beacons (two expanding concentric rings)
+    if (pulses.length && !still.matches) {
+      for (const p of pulses) {
+        const n = at.get(p.id); if (!n) continue
+        const [px, py] = toScreen(n), color = p.kind === 'learned' ? INK : p.kind === 'hazard' ? BAD : AMBER
+        for (const offset of [0, 0.24]) {
+          const raw = (now - p.t0) / 2400 - offset
+          if (raw <= 0) continue
+          const prog = clamp(raw / (1 - offset), 0, 1)
+          const rad = n.size + 4 + ease(prog) * 34
+          g.strokeStyle = color; g.lineWidth = 2 * (1 - prog * 0.45); g.globalAlpha = (1 - prog) * 0.85
+          g.beginPath(); g.arc(px, py, rad, 0, Math.PI * 2); g.stroke()
+        }
+      }
+      g.globalAlpha = 1
+    }
+
     for (const n of nodes) {
-      const [x, y] = toScreen(n), on = lit.has(n.id), s = n.size * clamp(Math.sqrt(cam.z), 0.75, 1.5) * (on || n === focus ? 1.3 : 1), off = n.p.retired || n.p.missing.length || n.p.mark === 'paused'
-      n.sx = x; n.sy = y; g.globalAlpha = rise * (route && !on && n !== focus ? 0.5 : 1)
+      const [x, y] = toScreen(n), on = lit.has(n.id), vis = isVis(n), s = n.size * clamp(Math.sqrt(cam.z), 0.75, 1.5) * (on || n === focus ? 1.3 : 1), off = n.p.retired || n.p.missing?.length || n.p.mark === 'paused'
+      const alpha = rise * (!vis && !on ? 0.12 : route && !on && n !== focus ? 0.5 : 1)
+      n.sx = x; n.sy = y; g.globalAlpha = alpha
       if (on) { g.fillStyle = 'rgba(255,181,71,.2)'; g.beginPath(); g.arc(x, y, s + 9, 0, 7); g.fill() }
       g.beginPath(); g.arc(x, y, s, 0, 7); g.fillStyle = on ? AMBER : off || !n.p.proven ? '#0B1220' : INK; g.fill()
       if (off || !n.p.proven) { g.strokeStyle = off ? BAD : SOFT; g.lineWidth = 1.6; g.stroke() }
+      if (n.p.drift?.length > 0) {
+        g.setLineDash([3, 3]); g.strokeStyle = DRIFT; g.lineWidth = 1.5; g.globalAlpha = alpha * 0.85
+        g.beginPath(); g.arc(x, y, s + 4.5, 0, Math.PI * 2); g.stroke()
+        g.setLineDash([]); g.globalAlpha = alpha
+      }
       if (n.p.mark === 'pinned') { g.strokeStyle = INK; g.lineWidth = 1.3; g.beginPath(); g.arc(x, y, s + 4, 0, 7); g.stroke() }
+      if ((n.p.avoid?.length > 0 || n.p.hasHazard) && (cam.z > 1 || n === focus || on)) {
+        const hx = x + (s + 4.5) * 0.707, hy = y - (s + 4.5) * 0.707, r = 3
+        g.fillStyle = BAD; g.beginPath(); g.moveTo(hx, hy - r); g.lineTo(hx + r, hy); g.lineTo(hx, hy + r); g.lineTo(hx - r, hy); g.closePath(); g.fill()
+      }
       if (n === focus) { g.strokeStyle = on ? AMBER : INK; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, s + 7, 0, 7); g.stroke() }
-      boxes.push([x - s, y - s, s * 2, s * 2])
+      if (vis || on) boxes.push([x - s, y - s, s * 2, s * 2])
     }
     g.globalAlpha = 1
     const place = (n, o) => { const t = n.p.title.length > 44 ? n.p.title.slice(0, 43) + '…' : n.p.title, s = o.size || 12.5; g.font = `${o.weight || 500} ${s}px "Host Grotesk", sans-serif`; const w = g.measureText(t).width; for (const [x, y, al] of [[n.sx + 13, n.sy + 4, 'left'], [n.sx - 13, n.sy + 4, 'right'], [n.sx, n.sy + 24, 'center'], [n.sx, n.sy - 15, 'center']]) { let l = al === 'left' ? x : al === 'right' ? x - w : x - w / 2; if (al !== 'center' && (l < 4 || l + w > size[0] - 4)) continue; l = clamp(l, 6, Math.max(6, size[0] - w - 6)); if (o.force || free(l - 3, y - 12, w + 6, 17)) { if (o.force) boxes.push([l - 3, y - 12, w + 6, 17]); text(t, l, y, { ...o, size: s }); return } } }
@@ -137,7 +202,7 @@ export function createMap(canvas, { onPick, onHover, calm = false } = {}) {
     for (const n of nodes) if (lit.has(n.id)) place(n, { weight: 600, size: 14 })
     if (focus && !lit.has(focus.id)) place(focus, { weight: 600, size: 14, force: true })
     for (const a of areas) { const [x, y] = toScreen(a), s = clamp(13 + Math.sqrt(a.n) * 2.4 * cam.z, 13, 24); g.font = `300 ${s}px "Host Grotesk", sans-serif`; const w = g.measureText(a.name).width; if (free(x - w / 2 - 4, y - s, w + 8, s + 6)) text(a.name, x, y, { size: s, weight: 300, color: '#B9C8E2', align: 'center', alpha: rise * (route ? 0.45 : 0.95) }) }
-    if (cam.z > 1.15) for (const n of [...nodes].sort((a, b) => b.size - a.size)) if (n !== focus && !lit.has(n.id) && n.sx > 0 && n.sx < size[0] && n.sy > 0 && n.sy < size[1]) place(n, { size: 12, color: '#C3CFE3', alpha: route ? 0.5 : 0.9 })
+    if (cam.z > 1.15) for (const n of [...nodes].sort((a, b) => b.size - a.size)) if (isVis(n) && n !== focus && !lit.has(n.id) && n.sx > 0 && n.sx < size[0] && n.sy > 0 && n.sy < size[1]) place(n, { size: 12, color: '#C3CFE3', alpha: route ? 0.5 : 0.9 })
     if (more) paint()
   }
   function paint() { frame ||= requestAnimationFrame(draw) }
@@ -145,8 +210,18 @@ export function createMap(canvas, { onPick, onHover, calm = false } = {}) {
   function resize() { const r = canvas.getBoundingClientRect(), dpr = devicePixelRatio || 1; if (!r.width) return; const first = !size[0]; size = [r.width, r.height]; canvas.width = r.width * dpr; canvas.height = r.height * dpr; if (first && !route) { fit(nodes, 1.3); if (fly) { cam = fly.to; fly = null } } paint() }
   new ResizeObserver(resize).observe(canvas)
   const zoomAt = (x, y, k) => { const p = toWorld(x, y), z = clamp(cam.z * k, 0.25, 5), [mx, my] = mid(); fly = null; cam = { z, x: p.x - (x - mx) / z, y: p.y - (y - my) / z }; paint() }
-  const find = e => { const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = null, d = 18; for (const n of nodes) { const k = Math.hypot(n.sx - x, n.sy - y); if (k < d) { d = k; best = n } } return best }
-  const hoverOn = n => { if (over === n) return; over = n; canvas.style.cursor = n ? 'pointer' : ''; onHover?.(n && { p: n.p, x: n.sx, y: n.sy, links: links.filter(l => l.a === n || l.b === n) }); paint() }
+  const find = e => { const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = null, d = 18; for (const n of nodes) { if (!isVis(n)) continue; const k = Math.hypot(n.sx - x, n.sy - y); if (k < d) { d = k; best = n } } return best }
+  const hoverOn = n => {
+    if (over === n) return
+    over = n
+    canvas.style.cursor = n ? 'pointer' : ''
+    onHover?.(n && {
+      p: n.p, x: n.sx, y: n.sy,
+      links: links.filter(l => l.a === n || l.b === n),
+      deps: depEdges.filter(e => e.a === n || e.b === n).map(e => ({ dir: e.a === n ? 'out' : 'in', other: e.a === n ? e.b.p : e.a.p, files: e.files })),
+    })
+    paint()
+  }
   const fingers = new Map(); let moved = 0
   if (!calm) canvas.addEventListener('wheel', e => { e.preventDefault(); const r = canvas.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-clamp(e.deltaY, -60, 60) * (e.ctrlKey ? 0.012 : 0.0035))) }, { passive: false })
   canvas.addEventListener('pointerdown', e => { if (!calm) canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 1) moved = 0 })
@@ -163,16 +238,31 @@ export function createMap(canvas, { onPick, onHover, calm = false } = {}) {
 
   return {
     limit: LIMIT,
-    data(procs) {
+    data(procs, edges = []) {
       const list = procs.slice(0, LIMIT), same = list.length === nodes.length && list.every(p => at.has(p.id)), first = !nodes.length
-      if (same) { for (const p of list) Object.assign(at.get(p.id), { p, size: 3 + Math.min(4.5, Math.sqrt(p.recalled) * 1.5) }) } else { layout(list); if (first) born = performance.now(); if (size[0]) fit(nodes, 1.3) }
+      if (same) {
+        let elevChanged = false
+        for (const p of list) {
+          const n = at.get(p.id)
+          if (n.p.recalled !== p.recalled || n.p.passes !== p.passes || n.p.proven !== p.proven) elevChanged = true
+          Object.assign(n, { p, size: 3 + Math.min(4.5, Math.sqrt(p.recalled) * 1.5) })
+        }
+        if (elevChanged) terrain()
+      } else {
+        layout(list); if (first) born = performance.now(); if (size[0]) fit(nodes, 1.3)
+      }
+      bindEdges(edges)
+      applyFilter()
       picked = picked && at.get(picked.id) || null; over = null; paint()
     },
     padding(p) { pad = { ...pad, ...p }; paint() },
-    all() { fit(nodes, 1.3) },
+    all() { const vis = visibleSet ? nodes.filter(isVis) : nodes; fit(vis.length ? vis : nodes, 1.3) },
     zoom(k) { const [x, y] = mid(); zoomAt(x, y, k) },
     glow(id) { over = at.get(id) || null; paint() },
     pick(id, move = true) { picked = at.get(id) || null; if (picked && move) go({ x: picked.x, y: picked.y, z: Math.max(cam.z, 1.25) }); paint() },
+    pulse(id, kind = 'recall') { if (still.matches || !at.has(id)) return; pulses.push({ id, kind, t0: performance.now() }); paint() },
+    elevation(mode) { const next = mode === 'heat' ? 'heat' : 'depth'; if (next === elevMode) return; elevMode = next; if (nodes.length) terrain(); paint() },
+    filter(fn) { filterFn = typeof fn === 'function' ? fn : null; applyFilter(); if (over && !isVis(over)) hoverOn(null); paint() },
     /** ids: what the agent gets, in order. near: [id, closeness] of everything that was compared. */
     route(ids, near = []) {
       const stops = ids.map(id => at.get(id)).filter(Boolean), others = near.filter(([id]) => !ids.includes(id) && at.has(id)).slice(0, 5).map(([id]) => at.get(id))

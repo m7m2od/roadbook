@@ -9,10 +9,10 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const source = path.resolve(process.argv[2]), N = Number(process.argv[3] || 12), model = process.argv[4] || 'claude-sonnet-5-6', AT_ONCE = 4
-const BIN = fileURLToPath(new URL('../bin/pacenote.js', import.meta.url))
+const BIN = fileURLToPath(new URL('../bin/roadbook.js', import.meta.url))
 const FIRST = 'Fix three bugs: a search for several words joined with plus signs keeps the plus signs after the first one, a client that sends several ETags never gets a 304, and single quotes are not escaped in HTML templates. Prove it with the tests.'
 const AGAIN = 'Customers report that a search query with many words still shows plus signs, that browsers which send a list of ETags always download the page again, and that an apostrophe is not escaped in HTML. Please find the causes in the source code, repair them and run the related tests.'
-const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pacenote-bench-'))), main = path.join(work, 'main')
+const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roadbook-bench-'))), main = path.join(work, 'main')
 fs.mkdirSync(main); fs.cpSync(source, main, { recursive: true, filter: f => !/^(node_modules|\.git|coverage|dist)(\/|$)/.test(path.relative(source, f)) })
 const edit = (f, a, b) => { const p = path.join(main, f), s = fs.readFileSync(p, 'utf8'); assert(s.includes(a), `${f} has changed, choose another bug`); fs.writeFileSync(p, s.replace(a, b)) }
 edit('src/utils/url.ts', "value.replace(/\\+/g, ' ')", "value.replace('+', ' ')")
@@ -33,7 +33,7 @@ fs.rmSync(path.join(main, 'build/declaration-emit.test.ts')) // It fails on an u
 const git = (...a) => execFileSync('git', a, { cwd: main, stdio: 'pipe' })
 git('init', '-q', '-b', 'main'); git('add', '-A'); git('-c', 'user.name=bench', '-c', 'user.email=bench@localhost', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Import')
 
-const env = home => ({ ...process.env, PACENOTE_HOME: path.join(work, home) })
+const env = home => ({ ...process.env, ROADBOOK_HOME: path.join(work, home) })
 const cli = (home, ...a) => spawnSync(process.execPath, [BIN, ...a], { env: env(home), encoding: 'utf8' })
 let count = 0, spent = 0
 function run(arm, task, learn = false) {
@@ -58,13 +58,13 @@ const clean = () => { fs.rmSync(work, { recursive: true }); const saved = path.j
 
 cli('memory', 'enable')
 const seed = await run('memory', FIRST, true), learned = JSON.parse(cli('memory', 'list', '--all', '--json').stdout || '[]')[0]
-if (!learned) { const db = new DatabaseSync(path.join(work, 'memory', 'pacenote.db')); console.error('The first run stored nothing.', seed); for (const r of db.prepare('SELECT * FROM runs').all()) console.error(r.outcome, r.refused, '\n' + JSON.parse(r.steps).map(s => `${s.seq} ${s.class} ok=${s.ok} hidden=${s.hidden} w=${s.writes} | ${s.target}`).join('\n')); db.close(); clean(); process.exit(1) }
+if (!learned) { const db = new DatabaseSync(path.join(work, 'memory', 'roadbook.db')); console.error('The first run stored nothing.', seed); for (const r of db.prepare('SELECT * FROM runs').all()) console.error(r.outcome, r.refused, '\n' + JSON.parse(r.steps).map(s => `${s.seq} ${s.class} ok=${s.ok} hidden=${s.hidden} w=${s.writes} | ${s.target}`).join('\n')); db.close(); clean(); process.exit(1) }
 cli('memory', 'disable'); fs.cpSync(path.join(work, 'memory'), path.join(work, 'wrong'), { recursive: true })
 // Round 1 kept the right commands in this note, and they named the right tests. So only round 2 has a note that is wrong in full.
-{ const db = new DatabaseSync(path.join(work, 'wrong', 'pacenote.db')); db.prepare('UPDATE procedures SET kept=?, avoid=?, writes=?, needs=?, verify=?').run('[]', '[]', '["src/jsx/dom/render.ts","src/router/trie-router/node.ts"]', '["src/jsx/base.ts","src/compose.ts"]', 'npx vitest run src/router'); db.close() }
+{ const db = new DatabaseSync(path.join(work, 'wrong', 'roadbook.db')); db.prepare('UPDATE procedures SET kept=?, avoid=?, writes=?, needs=?, verify=?').run('[]', '[]', '["src/jsx/dom/render.ts","src/router/trie-router/node.ts"]', '["src/jsx/base.ts","src/compose.ts"]', 'npx vitest run src/router'); db.close() }
 const probe = home => spawnSync(process.execPath, [BIN, 'hook'], { env: env(home), encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'probe', prompt: AGAIN, cwd: main }) }).stdout
-console.log('Learned from one run:', seed, '\n' + cli('memory', 'show', learned.id).stdout, '\nHanded over for the new wording:', probe('memory').includes('pacenote-memory'), '\nThe wrong note:', probe('wrong'))
-if (!probe('memory').includes('pacenote-memory') || !probe('wrong').includes('trie-router')) { clean(); process.exit(1) }
+console.log('Learned from one run:', seed, '\n' + cli('memory', 'show', learned.id).stdout, '\nHanded over for the new wording:', probe('memory').includes('roadbook-memory'), '\nThe wrong note:', probe('wrong'))
+if (!probe('memory').includes('roadbook-memory') || !probe('wrong').includes('trie-router')) { clean(); process.exit(1) }
 if (!N) { clean(); process.exit(0) }
 
 const names = ['without', 'with', 'wrong'], queue = Array.from({ length: N * 3 }, (_, i) => names[i % 3]), arms = { without: [], with: [], wrong: [] }

@@ -1,0 +1,89 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Verify package version matches tag
+        id: meta
+        run: |
+          PKG_VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            if [[ "${TAG_NAME}" != "v${PKG_VERSION}" ]]; then
+              echo "Tag ${TAG_NAME} does not match package.json version v${PKG_VERSION}" >&2
+              exit 1
+            fi
+          else
+            TAG_NAME="v${PKG_VERSION}"
+          fi
+          echo "version=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+      - name: Pack tarball
+        run: npm pack
+      - name: Extract changelog section
+        id: notes
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const ver = process.env.PKG_VERSION;
+            const text = fs.readFileSync("CHANGELOG.md", "utf8");
+            const re = new RegExp(`^## ${ver.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}\\b[\\s\\S]*?(?=^## |$)`, "m");
+            const match = text.match(re);
+            if (match) {
+              fs.writeFileSync("release-notes.md", match[0].trim() + "\n");
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "body_path=release-notes.md\n");
+            } else {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "body_path=\n");
+            }
+          '
+        env:
+          PKG_VERSION: ${{ steps.meta.outputs.version }}
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Roadbook ${{ steps.meta.outputs.tag }}
+          body_path: ${{ steps.notes.outputs.body_path }}
+          generate_release_notes: true
+          files: roadbook-*.tgz
+
+  publish-npm:
+    needs: release
+    if: ${{ vars.NPM_PUBLISH == 'true' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
