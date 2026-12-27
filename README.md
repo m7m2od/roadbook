@@ -56,7 +56,7 @@ roadbook backfill    # learn from past Claude Code, Codex, OpenCode & Cursor ses
 roadbook dash        # open the private local night-map dashboard
 ```
 
-Optional: run `roadbook model` to add local semantic matching (downloads an engine and model into `~/.roadbook/models`, about 500 MB, stays offline afterward). Run `roadbook` with no arguments to list every command.
+Optional: run `roadbook model` to add local semantic matching (downloads an engine and two models into `~/.roadbook`, about 650 MB, stays offline afterward). Run `roadbook` with no arguments to list every command.
 
 ## Why Roadbook
 
@@ -107,6 +107,14 @@ roadbook lessons --apply              # updates a fenced block in CLAUDE.md or A
 roadbook lessons --apply --dry-run    # preview changes before writing
 ```
 
+### Search past conversations
+
+```sh
+roadbook search "why did we drop the cache?"   # this project; --all for every project
+```
+
+It reads your Claude Code transcripts when you ask and prints the five closest sessions, with secrets removed. It does not copy their text. With the model, it keeps a list of numbers for each passage, so the first search is slow (about 2 minutes for some hundred sessions) and later ones take seconds.
+
 ### Git-reviewed team memory
 
 Share a proved procedure into your repository as plain JSON so teammates review it in pull requests like code:
@@ -132,6 +140,8 @@ Every command that takes an ID accepts any unique ID prefix:
 
 ## Measured results
 
+**LongMemEval-S** (ICLR 2025), find every past session that holds the answer, top 5: **94.5%** with a 130 MB local model, **86.0%** with no model at all. The best paid setup we found reports 94.9%. At least one in the top 5: **98.8%**, against 96.6% for MemPalace without an LLM. [Method, tables and limits](docs/BENCHMARKS.md#longmemeval-s-finding-the-right-past-conversation). This measures `roadbook search`, not procedure recall.
+
 All raw benchmark runs and reproduction scripts live in `bench/` and are documented in full in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 | Benchmark | Baseline | With Roadbook | Notes and caveats |
@@ -151,7 +161,7 @@ Nothing is recorded until you run `roadbook enable` or `roadbook start`. No tele
 | First line of the task prompt | Full conversations or multi-line prompts |
 | Tool names, relative file paths, and commands | File contents or diffs |
 | Pass/fail outcomes and git commit SHA (`HEAD`) | Raw command stdout/stderr |
-| Scrubbed error fingerprint (max 180 chars) for fixed failures | API keys, tokens, passwords, JWTs, emails, card numbers, or home paths (removed by pattern before saving) |
+| Scrubbed error fingerprint (max 180 chars) for fixed failures, and, after `roadbook search`, numbers that stand for passages of past conversations (not their text) | API keys, tokens, passwords, JWTs, emails, card numbers, or home paths (removed by pattern before saving) |
 
 `roadbook dash` binds strictly to `127.0.0.1` with key/cookie auth plus `Host` and `Origin` checks. Only `roadbook model` opens a network connection. See [SECURITY.md](SECURITY.md) for the full threat model and [docs/ADMIN.md](docs/ADMIN.md) for organization-wide policy controls.
 

@@ -2,6 +2,7 @@
 
 ## 0.3.0
 
+- **Search past conversations:** `roadbook search "<question>" [--all]` reads Claude Code transcripts on demand and combines word and meaning match. On LongMemEval-S it finds every needed session in the top 5 for 94.5% of questions (85.96% with no model). `roadbook model` now also gets a 130 MB search model.
 - **Multi-harness support:** `roadbook connect codex|cursor|opencode|mcp` (with `--remove` and `--project` where supported), live hooks for Codex CLI and Cursor, `roadbook backfill --harness all|claude|codex|opencode|cursor [--since <days>] [--dry-run]`, and Claude Code subagent sidecar splicing. All harnesses share one local store.
 - **Hazards (error to verified fix):** transient scrubbed error fingerprinting, automatic red-to-green recovery extraction, `PostToolUseFailure` and Cursor `afterShellExecution` reflex hints (`<roadbook-hazard>`), plus `roadbook hazards` and `roadbook recover`.
 - **Sharper recall:** six-field BM25F (`title`, `aliases`, `writes`, `note`, `verify`, `needs`), active git-context awareness (`roadbook recall --files`), top-1 vs top-2 ambiguity-margin silence, `roadbook aliases`, recurring workflow patterns (`<roadbook-pattern>`), chronological token-budgeted `render()` (up to 220 tokens), and exact `gitHead..HEAD` line-level drift deltas.

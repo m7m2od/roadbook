@@ -10,7 +10,7 @@ Every change must preserve these five rules:
 2. **Node >=24 built-ins only.** Roadbook uses `node:sqlite`, `node:http`, `node:crypto`, `node:fs`, `node:test`, and standard ESM with no build step or transpiler.
 3. **Deterministic, rule-based extraction with no LLM in the hot path.** Recording, procedure extraction, hazard fingerprinting, and recall must run locally by fixed rules and produce repeatable results on the same input.
 4. **Proof-gated storage and silence-first recall.** Only record procedures where something changed and a check proved it worked. When recall is uncertain or two unrelated procedures tie, stay silent instead of guessing.
-5. **Never persist raw content or unscrubbed secrets.** File contents, raw command output, and full conversations are never written to SQLite, live hook buffers, or shared files. All paths, commands, titles, and transient error fingerprints pass through `src/scrub.js` before storage.
+5. **Never persist raw content or unscrubbed secrets.** File contents, raw command output, and full conversations are never written to SQLite, live hook buffers, or shared files (`search` stores only vectors). All paths, commands, titles, and transient error fingerprints pass through `src/scrub.js` before storage.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the research behind these choices.
 

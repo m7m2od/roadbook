@@ -1,0 +1,105 @@
+{
+  "date": "2026-12-27",
+  "data": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
+  "model": "Xenova/bge-small-en-v1.5",
+  "answerable": {
+    "n": 470,
+    "any5": 99.15,
+    "all5": 94.47,
+    "all10": 97.66,
+    "ndcg10": 95.7
+  },
+  "heldOut": {
+    "n": 346,
+    "any5": 98.84,
+    "all5": 93.64,
+    "all10": 97.69,
+    "ndcg10": 95.49
+  },
+  "dev": {
+    "n": 124,
+    "any5": 100,
+    "all5": 96.77,
+    "all10": 97.58,
+    "ndcg10": 96.29
+  },
+  "everyQuestion": {
+    "n": 500,
+    "any5": 98.8,
+    "all5": 94.2,
+    "all10": 97.4,
+    "ndcg10": 95.47
+  },
+  "byType": {
+    "knowledge-update": {
+      "n": 72,
+      "any5": 100,
+      "all5": 100,
+      "all10": 100,
+      "ndcg10": 98.93
+    },
+    "multi-session": {
+      "n": 121,
+      "any5": 100,
+      "all5": 90.91,
+      "all10": 97.52,
+      "ndcg10": 95.58
+    },
+    "single-session-assistant": {
+      "n": 56,
+      "any5": 100,
+      "all5": 100,
+      "all10": 100,
+      "ndcg10": 100
+    },
+    "single-session-preference": {
+      "n": 30,
+      "any5": 100,
+      "all5": 100,
+      "all10": 100,
+      "ndcg10": 90.7
+    },
+    "single-session-user": {
+      "n": 64,
+      "any5": 100,
+      "all5": 100,
+      "all10": 100,
+      "ndcg10": 100
+    },
+    "temporal-reasoning": {
+      "n": 127,
+      "any5": 96.85,
+      "all5": 88.19,
+      "all10": 93.7,
+      "ndcg10": 91.1
+    }
+  },
+  "missed": [
+    "6d550036",
+    "gpt4_2f8be40d",
+    "gpt4_15e38248",
+    "gpt4_7fce9456",
+    "60472f9c",
+    "gpt4_ab202e7f",
+    "1a8a66a6",
+    "81507db6",
+    "ba358f49",
+    "bc149d6b",
+    "157a136e",
+    "b46e15ed",
+    "gpt4_7f6b06db",
+    "gpt4_a1b77f9c",
+    "gpt4_7abb270c",
+    "gpt4_e061b84g",
+    "b46e15ee",
+    "gpt4_d6585ce9",
+    "gpt4_4929293b",
+    "gpt4_468eb064",
+    "eac54add",
+    "4dfccbf8",
+    "6e984302",
+    "gpt4_8279ba03",
+    "gpt4_68e94288",
+    "a3838d2b"
+  ]
+}

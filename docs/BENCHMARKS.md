@@ -2,6 +2,43 @@
 
 Run on 25 December 2026. Raw results are in `bench/results`. "Memorable" figures are from its [white paper](https://www.memorable.sh/whitepaper), and we did not check them.
 
+## LongMemEval-S: finding the right past conversation
+
+[LongMemEval](https://github.com/xiaowu0162/LongMemEval) (ICLR 2025) is the benchmark most memory systems publish. Each question comes with about 50 past chat sessions, and the system must find the ones that hold the answer. Run on 27 December 2026 with `roadbook search`, the same function the command runs. It needs no API key and no paid model.
+
+**All sessions that hold the answer are in the top 5** (470 questions; the 30 with no answer are left out, as the benchmark says):
+
+| System | Score | What it needs |
+|---|---|---|
+| gbrain, older build ([report](https://github.com/garrytan/gbrain-evals)) | 95.96% | paid embeddings and paid reranker |
+| gbrain, current build ([report](https://github.com/garrytan/gbrain-evals/blob/e0ae7a37dbcc5a10d411f4f5399367119d0b3900/docs/benchmarks/2026-12-05-readme-refresh-v060806-longmemeval.md)) | 94.89% | paid embeddings and paid reranker |
+| **Roadbook** | **94.47%** | **a 130 MB local model** |
+| Postgres hybrid, gbrain's baseline (same report) | 88.09% | paid embeddings |
+| **Roadbook, words only** | **85.96%** | **nothing** |
+| agentmemory ([report](https://github.com/rohitg00/agentmemory/blob/main/docs/benchmarks/2026-10-28-retrieval-evaluation.md)) | 84.7% | nothing |
+
+**At least one of them is in the top 5** (all 500 questions, the figure most often quoted):
+
+| System | Score |
+|---|---|
+| **Roadbook** | **98.8%** |
+| **Roadbook, words only** | **97.8%** |
+| [MemPalace](https://github.com/MemPalace/mempalace/blob/main/benchmarks/BENCHMARKS.md), no LLM | 96.6% |
+
+MemPalace also reports 99% and more with a paid LLM that reorders the results. We do not reach that. Its ranking score (NDCG@10) without an LLM is 88.9; ours is 95.7.
+
+- **We are not first.** gbrain's paid setup is 2 questions ahead of us, and its older build 7.
+- **Held-out questions.** One setting, the weight of word match against meaning, was chosen on 124 questions. On the other 346 the strict score is 93.64%, and any-hit is 98.84%. Quote these if you want the figure with no tuning in it.
+- **What it measures.** It tests finding past conversations. It does not test procedures, hazards, or whether an agent then does better.
+- **The other numbers are as their authors published them.** We did not run those systems. gbrain says it tuned on this set.
+- The passage index for this run was built on the GPU. 200 passages built on the CPU matched it (cosine 1.00000).
+
+```sh
+roadbook model
+node bench/longmemeval.mjs longmemeval_s_cleaned.json          # an hour or more the first time
+node bench/longmemeval.mjs longmemeval_s_cleaned.json --words  # a few minutes, no model
+```
+
 ## 1. Finding the right earlier run
 
 [Proced-Mem](https://github.com/qpiai/Proced_mem_bench) is public: 40 questions over 336 runs. The score is MAP, where 1 is perfect. The questions, judge prompt, limits and formula are the benchmark's own.
