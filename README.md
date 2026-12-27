@@ -140,7 +140,7 @@ Every command that takes an ID accepts any unique ID prefix:
 
 ## Measured results
 
-**LongMemEval-S** (ICLR 2025), find every past session that holds the answer, top 5: **94.5%** with a 130 MB local model, **86.0%** with no model at all. The best paid setup we found reports 94.9%. At least one in the top 5: **98.8%**, against 96.6% for MemPalace without an LLM. [Method, tables and limits](docs/BENCHMARKS.md#longmemeval-s-finding-the-right-past-conversation). This measures `roadbook search`, not procedure recall.
+**LongMemEval-S** (ICLR 2025), find every past session that holds the answer, top 5: **94.5%** with a 130 MB local model, **86.0%** with no model at all. The best paid setup we found reports 94.9% today (96.0% in an older build). At least one in the top 5: **98.8%**, against 96.6% for MemPalace without an LLM. [Method, tables and limits](docs/BENCHMARKS.md#longmemeval-s-finding-the-right-past-conversation). This measures `roadbook search`, not procedure recall.
 
 All raw benchmark runs and reproduction scripts live in `bench/` and are documented in full in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
