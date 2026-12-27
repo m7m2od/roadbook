@@ -15,6 +15,7 @@ const VERSION = 3, DAY = 864e5
 const SHA = /^[0-9a-f]{40}$/i
 
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS vectors(hash TEXT PRIMARY KEY, v BLOB NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS runs(
   id TEXT PRIMARY KEY, session TEXT NOT NULL, harness TEXT, project TEXT NOT NULL, root TEXT, task TEXT NOT NULL, task_key TEXT NOT NULL,
@@ -109,6 +110,17 @@ export class Store {
   get retention() { const own = Number(this.get('retention', 0)), rule = this.policy.retentionDays || 0; return own && rule ? Math.min(own, rule) : own || rule }
   get exclude() { return JSON.parse(this.get('exclude', '[]')) }
   excluded(dir) { return inside(dir || '.', [...this.exclude, ...this.policy.exclude]) }
+  /** The index for `search`: numbers that stand for a passage, so it is worked out once. The text is not kept. */
+  async vectors(texts, compute) {
+    const keys = texts.map(t => hash(t, 32)), get = this.db.prepare('SELECT v FROM vectors WHERE hash=?')
+    const out = keys.map(k => { const r = get.get(k); return r && new Float32Array(new Uint8Array(r.v).buffer) })
+    const todo = out.flatMap((v, i) => (v ? [] : [i])), put = this.db.prepare('INSERT OR REPLACE INTO vectors VALUES(?,?,?)')
+    for (let at = 0; at < todo.length; at += 64) {
+      const part = todo.slice(at, at + 64), made = await compute(part.map(i => texts[i]))
+      part.forEach((i, k) => { out[i] = made[k]; put.run(keys[i], new Uint8Array(made[k].buffer, made[k].byteOffset, made[k].byteLength), Date.now()) })
+    }
+    return out
+  }
   /** Changes made by a person. Task text is not written here, so that removing a task removes it fully. */
   note(action, detail = '') { this.db.prepare('INSERT INTO audit VALUES(?,?,?)').run(Date.now(), action, String(detail)) }
   audit(n = 100) { return this.db.prepare('SELECT * FROM audit ORDER BY rowid DESC LIMIT ?').all(n).map(r => ({ ...r })) }
@@ -118,6 +130,7 @@ export class Store {
     const old = now - this.retention * DAY, ids = this.db.prepare("SELECT id FROM procedures WHERE updated<? AND source=''").all(old)
     for (const { id } of ids) this.remove(id)
     this.db.prepare('DELETE FROM recalls WHERE at<?').run(old)
+    this.db.prepare('DELETE FROM vectors WHERE at<?').run(old)
     const hz = Number(this.db.prepare('DELETE FROM hazards WHERE updated<?').run(old).changes)
     return ids.length + hz + Number(this.db.prepare('DELETE FROM runs WHERE ended<?').run(old).changes)
   }

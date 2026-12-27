@@ -9,7 +9,7 @@ import { isVague } from './recall.js'
 import { scrub } from './scrub.js'
 import { onPrompt, onToolFailure, record } from './service.js'
 import { home } from './store.js'
-import { machine, readTranscript, REFUSED } from './transcript.js'
+import { machine, readConversation, readTranscript, REFUSED } from './transcript.js'
 
 export const HARNESSES = ['claude', 'codex', 'opencode', 'cursor']
 export const HARNESS_LABELS = { 'claude-code': 'Claude Code', codex: 'Codex CLI', opencode: 'OpenCode', cursor: 'Cursor' }
@@ -439,6 +439,17 @@ export function pruneLiveBuffers(maxAgeMs = 864e5) {
 // --- Backfill discovery across harnesses ---
 
 const normHarness = h => h === 'claude-code' ? 'claude' : h
+
+/** Past Claude Code conversations that pass `keep`. Read when asked for, never stored. */
+export function* conversations(keep) {
+  // shortcut: Claude Code only, add the other agents' readers when someone needs to search them
+  const base = claudeProjectsDir()
+  if (!fs.existsSync(base)) return
+  for (const rel of fs.globSync('*/*.jsonl', { cwd: base })) {
+    const c = readConversation(path.join(base, rel))
+    if (c.turns.length && keep(c)) yield c
+  }
+}
 
 export function* discoverBackfill(harness = 'all') {
   const wanted = harness === 'all' ? HARNESSES : (Array.isArray(harness) ? harness : [harness]).map(normHarness)

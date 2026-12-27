@@ -16,7 +16,7 @@ Set up
   connect <target> [--remove] [--project]
                         connect claude, codex, cursor, opencode, or print mcp config
   hooks [--remove]      add or remove the Claude Code hooks
-  model                 also match by meaning: gets a local model (about 500 MB)
+  model                 also match by meaning: gets local models (about 650 MB)
   agents-md             print instructions for an AGENTS.md file
 
 Memory
@@ -25,6 +25,8 @@ Memory
                         learn from old sessions of this project, or of all projects
   recall "<task>" [--files f1,f2] [--all] [--json]
                         find how a similar task was done
+  search "<question>" [--all]
+                        find past conversations that answer a question (read now, not stored)
   show <id>             print one procedure as the agent sees it
   chain "<task>"        build a plan from several procedures
   note <id> "<text>"    add a sentence that the agent gets with this procedure
@@ -237,9 +239,9 @@ async function openDash(store, sample = false) {
 }
 
 async function getModel() {
-  const { load } = await import('../src/embed.js')
-  say('Getting the engine from npm and the model from huggingface.co, about 500 MB on disk. None of your data is sent.')
-  await load(true); say('The model is ready.')
+  const { load, loadSearch } = await import('../src/embed.js')
+  say('Getting the engine from npm and the model from huggingface.co, about 650 MB on disk. None of your data is sent.')
+  await load(true); await loadSearch(true); say('The models are ready.')
 }
 
 async function setConsent(v) {
@@ -389,6 +391,27 @@ const commands = {
       say(`Context: ${explicitFiles ? 'files' : 'modified in git'} (${list})`)
     }
     say(`${r.ms.toFixed(0)} ms`)
+  },
+  async search() {
+    const question = args.join(' ').trim()
+    if (!question) return fail('Give a question, for example: roadbook search "why did we drop the cache?"')
+    const s = await getStore()
+    if (s.consent === 'off') return fail('Memory is off. Run "roadbook enable" or "roadbook disable" first.')
+    const [{ search }, { conversations }, { searchModel }, { projectOf }, { scrub }] = await Promise.all([
+      import('../src/search.js'), import('../src/harnesses.js'), import('../src/embed.js'), import('../src/store.js'), import('../src/scrub.js'),
+    ])
+    const here = (await hereProject()).project
+    const found = [...conversations(c => !s.excluded(c.cwd) && (opt.all || projectOf(c.cwd).project === here))]
+    if (!found.length) return say('No past conversations here. Try --all.')
+    const fresh = await searchModel()
+    const model = fresh && { query: fresh.query, passages: texts => s.vectors(texts, fresh.passages) }
+    let pool = found
+    // shortcut: passages are embedded on every search, store the vectors when a project outgrows this limit
+    if (model && found.length > 100) pool = (await search(question, found.map(c => c.turns))).slice(0, 100).map(h => found[h.index])
+    const hits = (await search(question, pool.map(c => c.turns), model)).slice(0, 5)
+    const oneLine = t => scrub(t, 100000).replace(/[\p{Cc}\s]+/gu, ' ').trim().slice(0, 300)
+    for (const h of hits) say(`${pool[h.index].date}  ${pool[h.index].session}\n  ${oneLine(h.passage)}`)
+    if (!model) say('Matched by words only. "roadbook model" adds matching by meaning.')
   },
   async show() {
     const s = await getStore(), { proc: p, error } = resolveProc(s, args[0])

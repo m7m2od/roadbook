@@ -125,3 +125,20 @@ export function readTranscript(file, opts = {}) {
     return { run_id: `${session}#${i + 1}`, session_id: session, harness: 'claude-code', task_description: t.prompt, cwd: t.cwd, tool_calls: t.calls, started: t.started, ended: t.ended, tokens: tokens || null, cost: tokens ? cost : null, model: t.model }
   }).filter(t => t.tool_calls.length)
 }
+
+/** Only what was said, not what was run: the person's prompts and the agent's replies. */
+export function readConversation(file) {
+  const out = { session: '', cwd: '', date: '', turns: [] }
+  let raw
+  try { raw = fs.statSync(file).size <= MAX_BYTES ? fs.readFileSync(file, 'utf8') : '' } catch { return out }
+  for (const text of raw.split('\n')) {
+    let l
+    try { l = JSON.parse(text) } catch { continue }
+    if (!l?.message || l.isSidechain || l.isMeta || l.isCompactSummary) continue
+    out.session ||= l.sessionId || ''; out.cwd ||= l.cwd || ''; out.date = String(l.timestamp || out.date).slice(0, 10)
+    const m = l.message
+    const said = l.type === 'user' ? promptText(m) : l.type === 'assistant' && Array.isArray(m.content) ? m.content.filter(b => b.type === 'text').map(b => b.text).join('\n') : ''
+    if (said.trim() && !(l.type === 'user' && machine(said))) out.turns.push({ role: l.type, content: said })
+  }
+  return out
+}
