@@ -10,11 +10,19 @@ Works across Claude Code, Codex CLI, Cursor, OpenCode, and MCP.
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node >=24](https://img.shields.io/badge/node-%3E%3D24-brightgreen.svg)](https://nodejs.org)
 [![Zero Runtime Dependencies](https://img.shields.io/badge/dependencies-0-informational.svg)](package.json)
-[![CI](https://github.com/OWNER/roadbook/actions/workflows/test.yml/badge.svg)](https://github.com/OWNER/roadbook/actions/workflows/test.yml)
-
-**98.8% on LongMemEval-S**: a right past chat is in the top 5. Local, no API key. [Results and limits](#measured-results).
 
 </div>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/benchmark-dark.svg">
+    <img src="site/benchmark-light.svg" width="560" alt="Bar chart: gbrain (paid) 94.9%, Roadbook 94.5%, agentmemory 84.7%.">
+  </picture>
+</p>
+
+<p align="center">
+  <i>Finding past chats on LongMemEval-S: all the right ones in the top 5. <a href="#measured-results">Method and limits</a>.</i>
+</p>
 
 ---
 
@@ -141,8 +149,6 @@ Every command that takes an ID accepts any unique ID prefix:
 - `roadbook backup`, `restore`, `retention <days>`, `exclude <folder>`, `audit`, and `wipe` — full local lifecycle control.
 
 ## Measured results
-
-<p align="center"><img src="site/benchmark.png" width="800" alt="LongMemEval-S, how often all the right chats are in the top 5: best paid tool (gbrain) 95%, Roadbook (free) 94%, another free tool (agentmemory) 85%."></p>
 
 **LongMemEval-S** (ICLR 2025), find every past session that holds the answer, top 5: **94.5%** with a 130 MB local model, **86.0%** with no model at all. The best paid setup we found reports 94.9% today (96.0% in an older build). At least one in the top 5: **98.8%**, against 96.6% for MemPalace without an LLM. [Method, tables and limits](docs/BENCHMARKS.md#longmemeval-s-finding-the-right-past-conversation). This measures `roadbook search`, not procedure recall.
 
