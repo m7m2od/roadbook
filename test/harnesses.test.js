@@ -164,6 +164,41 @@ test('readCodexTranscript parses rollout JSONL with shell arrays, apply_patch, t
   assert.equal(store.hazards().length, 1)
 })
 
+test('Codex checks only prove a change once the matching process exits successfully', t => {
+  const file = path.join(tmp(), 'rollout-check.jsonl'), repo = makeRepo()
+  const store = new Store(tmp())
+  t.after(() => store.close())
+  store.set('consent', 'on')
+  const lines = [
+    { type: 'session_meta', payload: { id: 'codex-check', cwd: repo } },
+    { type: 'event_msg', payload: { type: 'user_message', message: 'Fix app startup' } },
+  ]
+  const call = (name, args, status, output = '') => {
+    const call_id = String(lines.length)
+    lines.push({ type: 'response_item', payload: { type: 'function_call', name, call_id, arguments: JSON.stringify(args) } })
+    lines.push({ type: 'response_item', payload: { type: 'function_call_output', call_id, output: `Wall time: 1.0 seconds\n${status}\nOutput:\n${output}` } })
+  }
+  const read = () => {
+    fs.writeFileSync(file, lines.map(l => JSON.stringify(l)).join('\n'))
+    return readCodexTranscript(file)[0]
+  }
+  call('exec_command', { cmd: 'echo 2 > src/app.js' }, 'Process exited with code 0')
+  call('exec_command', { cmd: 'npm test' }, 'Process running with session ID 42', '3 passed')
+  assert.equal(store.record(read()).stored, false)
+  call('write_stdin', { session_id: 42, chars: '' }, 'Process running with session ID 42', 'Exit code: 0')
+  call('write_stdin', { session_id: 17, chars: '' }, 'Process exited with code 0')
+  assert.equal(store.record(read()).stored, false)
+  call('write_stdin', { session_id: 42, chars: '' }, 'Process exited with code 1', '1 failed')
+  assert.equal(store.record(read()).outcome, 'failed')
+
+  call('exec_command', { cmd: 'npm test' }, 'Process running with session ID 43')
+  call('write_stdin', { session_id: 43, chars: '' }, 'Process exited with code 0', '4 passed')
+  const rec = store.record(read())
+  assert.equal(rec.stored, true)
+  assert.equal(rec.proof, 'strong')
+  assert.equal(rec.verify, 'npm test')
+})
+
 // =============================================================================
 // 3. OpenCode Gen-2 SQLite (classic + consolidated) & Gen-1 JSON (src/harnesses.js)
 // =============================================================================
