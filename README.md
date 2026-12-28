@@ -5,7 +5,7 @@
 **Local-first procedural memory and error-to-fix hazards for coding agents.**
 Works across Claude Code, Codex CLI, Cursor, OpenCode, and MCP.
 
-*In a rally, the roadbook is what the co-driver reads out: verified routes and hazards from an earlier recce of the same road.*
+*Your coding agent remembers what worked, so it does not start from zero.*
 
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node >=24](https://img.shields.io/badge/node-%3E%3D24-brightgreen.svg)](https://nodejs.org)
