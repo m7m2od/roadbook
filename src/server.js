@@ -43,7 +43,8 @@ function bench() {
   const dir = fileURLToPath(new URL('../bench/results/', import.meta.url)), read = f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))
   if (!fs.existsSync(dir)) return { agent: [] }
   const files = fs.readdirSync(dir)
-  return { retrieval: files.includes('retrieval.json') ? read('retrieval.json') : null, agent: files.filter(f => /^agent-.*\.json$/.test(f)).sort().map(f => { const { arms, ...r } = read(f); return r }) }
+  const one = f => (files.includes(f) ? read(f) : null)
+  return { retrieval: one('retrieval.json'), long: one('longmemeval.json'), words: one('longmemeval-words.json'), agent: files.filter(f => /^agent-.*\.json$/.test(f)).sort().map(f => { const { arms, ...r } = read(f); return r }) }
 }
 
 function sampleHarnessStatus(runs) {

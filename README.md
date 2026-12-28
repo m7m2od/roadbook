@@ -12,6 +12,8 @@ Works across Claude Code, Codex CLI, Cursor, OpenCode, and MCP.
 [![Zero Runtime Dependencies](https://img.shields.io/badge/dependencies-0-informational.svg)](package.json)
 [![CI](https://github.com/OWNER/roadbook/actions/workflows/test.yml/badge.svg)](https://github.com/OWNER/roadbook/actions/workflows/test.yml)
 
+**98.8% on LongMemEval-S**: a right past chat is in the top 5. Local, no API key. [Results and limits](#measured-results).
+
 </div>
 
 ---
@@ -146,6 +148,7 @@ All raw benchmark runs and reproduction scripts live in `bench/` and are documen
 
 | Benchmark | Baseline | With Roadbook | Notes and caveats |
 |---|---|---|---|
+| **LongMemEval-S** ([ICLR 2025](https://github.com/xiaowu0162/LongMemEval)), all answer chats in top 5 | 84.7% (agentmemory, published) | **94.5%** (86.0% with no model) | Finds past chats only. Paid setup gbrain reports 94.9%, older build 96.0%. |
 | **Proced-Mem retrieval** (40 queries / 336 runs, MAP) | 0.780 | **0.943** | Better on 23 queries, worse on 3. Judge was Claude Sonnet 5.6; most gain comes from task text. |
 | **Shop 3-bug task** (Claude Code, 25 runs/arm) | 11.9–12.0 turns (Sonnet) / 15.4–16.5 (Haiku) | **−7% to −9%** Sonnet / **−23%** Haiku R2 | Sonnet cost fell 6–7% (p < 0.002). Haiku round 1 showed −1% (97% chance of luck) and +17% tokens. |
 | **Hono real repo** (268 files, reworded prompt, 12 runs/arm) | $0.138–$0.143 | **−12% cost** ($0.119–$0.127) | Important caveat: a deliberately **wrong note** tied or beat the right note in this test (round 2: $0.105), so this run alone does not isolate remembered files from clearer wording. |
