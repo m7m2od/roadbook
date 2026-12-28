@@ -142,6 +142,8 @@ Every command that takes an ID accepts any unique ID prefix:
 
 ## Measured results
 
+<p align="center"><img src="site/benchmark.png" width="600" alt="LongMemEval-S: a right past chat is in the top 5 for 98.8% of questions. All right chats in the top 5: gbrain older build 96.0% (paid), gbrain current build 94.9% (paid), Roadbook 94.5% (free, local), Postgres hybrid 88.1%, Roadbook with no model 86.0%, agentmemory 84.7%."></p>
+
 **LongMemEval-S** (ICLR 2025), find every past session that holds the answer, top 5: **94.5%** with a 130 MB local model, **86.0%** with no model at all. The best paid setup we found reports 94.9% today (96.0% in an older build). At least one in the top 5: **98.8%**, against 96.6% for MemPalace without an LLM. [Method, tables and limits](docs/BENCHMARKS.md#longmemeval-s-finding-the-right-past-conversation). This measures `roadbook search`, not procedure recall.
 
 All raw benchmark runs and reproduction scripts live in `bench/` and are documented in full in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
