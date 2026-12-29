@@ -62,7 +62,7 @@ const sumCodexTokens = u => !u ? 0 : Number.isFinite(u.total_tokens) ? u.total_t
 export function readCodexTranscript(file) {
   const raw = readSmall(file)
   if (!raw) return []
-  const tasks = [], byId = new Map()
+  const tasks = [], byId = new Map(), running = new Map()
   let session = '', cwd = '', model = null, task = null, prevTotal = null, sawEventUser = false
 
   const startPrompt = (prompt, at) => {
@@ -115,7 +115,7 @@ export function readCodexTranscript(file) {
         if (p.call_id || p.id) byId.set(p.call_id || p.id, call)
         task.calls.push(call)
       } else if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
-        const call = byId.get(p.call_id || p.id)
+        let call = byId.get(p.call_id || p.id)
         if (!call) continue
         let out = '', exitCode = null
         const parsed = parseJson(p.output)
@@ -125,8 +125,20 @@ export function readCodexTranscript(file) {
           else if (Number.isInteger(parsed.exit_code)) exitCode = parsed.exit_code
         } else {
           out = typeof p.output === 'string' ? p.output : ''
-          const m = out.match(/(?:^|\n)\s*(?:Exit code:\s*|Process exited with code:?\s*)(-?\d+)/i)
+          const header = call.name === 'exec_command' || call.name === 'write_stdin' ? out.split(/^Output:/m, 1)[0] : out
+          const m = header.match(/(?:^|\n)\s*(?:Exit code:\s*|Process exited with code:?\s*)(-?\d+)/i)
           if (m) exitCode = Number(m[1])
+          // A yielded command can print a passing summary before it finishes.
+          const pending = call.name === 'exec_command' && header.match(/^Process running with session ID (\d+)/m)
+          if (pending && exitCode === null) {
+            running.set(pending[1], call)
+            continue
+          }
+        }
+        if (call.name === 'write_stdin' && exitCode !== null) {
+          const id = String(call.input.session_id)
+          call = running.get(id) || call
+          running.delete(id)
         }
         const ok = exitCode !== null ? exitCode === 0 : !/^(?:Error:|Command failed|Patch failed|Failed to apply)/i.test(out.trim())
         attachOutcome(call, out, ok, exitCode, cwd)

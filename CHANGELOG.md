@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Codex imports wait for a running check's exit code before using it as proof, even when a later `write_stdin` call reports the result.
+
 ## 0.3.0
 
 - **Search past conversations:** `roadbook search "<question>" [--all]` reads Claude Code transcripts on demand and combines word and meaning match. On LongMemEval-S it finds every needed session in the top 5 for 94.5% of questions (85.96% with no model). `roadbook model` now also gets a 130 MB search model.
